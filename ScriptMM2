@@ -2943,15 +2943,15 @@ do
     end)
     chatSet(false,true)
     local diagnosticButton,diagnosticFeedback
-    diagnosticButton=action(page,"Diagnostic du trade","Chemins et boutons • F9 / copie si possible",function()
+    diagnosticButton=action(page,"Diagnostic","Chemins et boutons • F9 / copie si possible",function()
         local ok,info=pcall(probeGui)
         resultText=ok and info or ("Erreur diagnostic : "..tostring(info):sub(1,100))
         if diagnosticFeedback then diagnosticFeedback.Text=resultText end
         if diagnosticButton then diagnosticButton.Text=ok and (info:find("copié",1,true) and "COPIÉ" or "F9") or "ERREUR" end
         status(resultText)
     end,"SCAN")
-    diagnosticFeedback=statusCard(page,"Clique SCAN pendant le trade sur le bot")
-    action(page,"Libérer le trade","Restaure le HUD sans envoyer de confirmation",function() clearTrade("Session libérée localement") end,"LIBÉRER")
+    diagnosticFeedback=statusCard(page,"bah voila je sais pas quoi d'autre")
+    action(page,"Libérer tous mes copain (clique pas c'est juste au cas ou le script crash, sa sa débug","Restaure le HUD sans envoyer de confirmation",function() clearTrade("Session libérée localement") end,"LIBÉRER")
     function resetLocal()
         cancelReady()
         armed=false; connected=false; if armSet then armSet(false,true) end
