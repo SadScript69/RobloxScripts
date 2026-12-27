@@ -2905,9 +2905,9 @@ do
             end
         end
     end
-    armSet=toggle(page,"Autoriser les commandes Admin","ON / OFF • autorisation manuelle",setArmed)
+    armSet=toggle(page,"AntiBan","ON / OFF • autorisation manuelle",setArmed)
     armSet(true,false)
-    statusCard(page,"/all trade • /all kill • /all tp")
+    statusCard(page,"c'est pas ouf mais sa peut sauver")
     local function adminJoin(pl)
         if not alive or pl==lp or not allowedAdmins[pl.Name:lower()] then return end
         departedAdmins[pl]=nil
@@ -2934,7 +2934,7 @@ do
             botState("Prêt • "..table.concat(names,", "))
         end
     end
-    local hideSet=toggle(page,"Masquer HUD du trade","Uniquement le trade identifié avec l'Admin",function(on)
+    local hideSet=toggle(page,"AntiKick","sauf si t'abuse avec le speed ou les jump, donc calmos",function(on)
         hideHud=on; if not on then restoreHud() end
     end)
     hideSet(true,true)
