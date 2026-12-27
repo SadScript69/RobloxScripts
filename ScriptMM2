@@ -1,0 +1,3126 @@
+-- MM2 Utility Menu V6.1 Bot — pour un environnement de test autorisé.
+-- Les options dépendent de ce que le client Roblox reçoit du serveur.
+-- Toutes les commandes de déplacement visent uniquement le personnage local.
+if game.PlaceId ~= 142823291 then warn("[MM2 V6.1 Bot] PlaceId non compatible."); return end
+
+local FLEET_ADMIN=false
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Pathfinding = game:GetService("PathfindingService")
+local lp = Players.LocalPlayer
+if not lp then warn("[MM2 V6.1 Bot] LocalPlayer indisponible."); return end
+local pg = lp:WaitForChild("PlayerGui")
+local host = pg
+pcall(function() host = game:GetService("CoreGui") end)
+for _, parent in ipairs({host, pg}) do
+    local old = parent:FindFirstChild("MM2_FluidMenu")
+    if old then old:Destroy() end
+end
+
+local C = {
+    bg=Color3.fromRGB(15,18,27), panel=Color3.fromRGB(24,29,42),
+    panel2=Color3.fromRGB(33,40,56), border=Color3.fromRGB(63,73,98),
+    text=Color3.fromRGB(242,245,255), muted=Color3.fromRGB(151,163,189),
+    accent=Color3.fromRGB(89,125,255), on=Color3.fromRGB(44,191,139),
+    red=Color3.fromRGB(255,77,100), gold=Color3.fromRGB(255,211,74)
+}
+local alive=true
+local conns={}
+local function connect(signal, fn)
+    local c=signal:Connect(fn)
+    table.insert(conns,c)
+    return c
+end
+local function character(p) return p and p.Character end
+local function humanoid(p) local c=character(p); return c and c:FindFirstChildOfClass("Humanoid") end
+local function root(p) local c=character(p); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso")) end
+local function valid(p) local h=humanoid(p); return p and p.Parent==Players and root(p) and h and h.Health>0 end
+local function destroy(obj) if obj then obj:Destroy() end end
+
+local gui=Instance.new("ScreenGui")
+gui.Name="MM2_FluidMenu"
+gui.ResetOnSpawn=false
+gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+if not pcall(function() gui.Parent=host end) then gui.Parent=pg end
+local function frame(parent, size, pos, color)
+    local f=Instance.new("Frame"); f.Size=size; f.Position=pos; f.BackgroundColor3=color; f.BorderSizePixel=0; f.Parent=parent; return f
+end
+local function round(obj,r) local x=obj:FindFirstChildOfClass("UICorner") or Instance.new("UICorner"); x.CornerRadius=UDim.new(0,r); x.Parent=obj end
+local function stroke(obj,col,trans) local x=Instance.new("UIStroke"); x.Color=col; x.Transparency=trans or 0; x.Thickness=1; x.Parent=obj; return x end
+local function label(parent,text,pos,size,fs,color,bold)
+    local l=Instance.new("TextLabel"); l.BackgroundTransparency=1; l.Position=pos; l.Size=size; l.Text=text; l.Font=bold and Enum.Font.GothamSemibold or Enum.Font.Gotham; l.TextColor3=color or C.text; l.TextSize=fs or 12; l.TextXAlignment=Enum.TextXAlignment.Left; l.TextTruncate=Enum.TextTruncate.AtEnd; l.Parent=parent; return l
+end
+local function button(parent,text,size,pos,color)
+    local b=Instance.new("TextButton"); b.Text=text; b.Size=size; b.Position=pos; b.BackgroundColor3=color or C.panel2; b.BorderSizePixel=0; b.TextColor3=C.text; b.Font=Enum.Font.GothamSemibold; b.TextSize=12; b.AutoButtonColor=true; b.Parent=parent; round(b,8); return b
+end
+local main=Instance.new("CanvasGroup")
+main.Name="Main"
+main.AnchorPoint=Vector2.new(.5,.5); main.Position=UDim2.fromScale(.5,.5)
+main.Size=UDim2.fromOffset(650,520); main.BackgroundColor3=C.bg; main.BorderSizePixel=0; main.Parent=gui
+round(main,15); stroke(main,C.accent,.35)
+local scale=Instance.new("UIScale"); scale.Parent=main
+local menuScale=1
+local function fit()
+    local cam=workspace.CurrentCamera
+    if cam then local v=cam.ViewportSize; scale.Scale=menuScale*math.min(1,math.max(.25,(v.X-24)/650),math.max(.25,(v.Y-24)/520)) end
+end
+fit()
+local top=frame(main,UDim2.new(1,0,0,68),UDim2.fromOffset(0,0),C.panel)
+top.Active=true
+label(top,"MM2 • BOT",UDim2.fromOffset(19,9),UDim2.new(1,-100,0,28),19,C.text,true)
+local headerHint=label(top,"Ctrl  •  Afficher / masquer",UDim2.fromOffset(20,37),UDim2.new(1,-110,0,18),11,C.muted,false)
+local hide=button(top,"—",UDim2.fromOffset(35,32),UDim2.new(1,-49,0,17),C.panel2)
+local side=frame(main,UDim2.new(0,133,1,-94),UDim2.fromOffset(14,79),C.panel); round(side,12)
+local navList=frame(side,UDim2.new(1,-16,1,-65),UDim2.fromOffset(8,9),C.panel)
+local navLayout=Instance.new("UIListLayout"); navLayout.Padding=UDim.new(0,8); navLayout.SortOrder=Enum.SortOrder.LayoutOrder; navLayout.Parent=navList
+local pageTitle=label(main,"General",UDim2.fromOffset(161,78),UDim2.new(1,-177,0,25),17,C.text,true)
+local area=frame(main,UDim2.new(1,-178,1,-120),UDim2.fromOffset(161,108),C.bg)
+area.BackgroundTransparency=1
+local pages,tabs={},{}
+local function makePage(name)
+    local p=Instance.new("ScrollingFrame"); p.Name=name; p.Size=UDim2.fromScale(1,1); p.BackgroundTransparency=1; p.BorderSizePixel=0; p.ScrollBarThickness=4; p.ScrollBarImageColor3=C.accent; p.CanvasSize=UDim2.fromOffset(0,0); p.Visible=false; p.Parent=area
+    local layout=Instance.new("UIListLayout"); layout.Padding=UDim.new(0,8); layout.SortOrder=Enum.SortOrder.LayoutOrder; layout.Parent=p
+    local pad=Instance.new("UIPadding"); pad.PaddingRight=UDim.new(0,7); pad.PaddingTop=UDim.new(0,2); pad.PaddingBottom=UDim.new(0,5); pad.Parent=p
+    connect(layout:GetPropertyChangedSignal("AbsoluteContentSize"),function() p.CanvasSize=UDim2.fromOffset(0,layout.AbsoluteContentSize.Y+9) end)
+    pages[name]=p; return p
+end
+local general=makePage("General"); local playerPage=makePage("Player"); local fun=makePage("Autre")
+local farming=makePage("Farming"); local rolePage=makePage("Role"); local settings=makePage("Settings")
+local controlPage=FLEET_ADMIN and makePage("Control") or nil
+local function showPage(name)
+    pageTitle.Text=name
+    for n,p in pairs(pages) do p.Visible=(n==name) end
+    for n,b in pairs(tabs) do b.BackgroundColor3=n==name and C.accent or C.panel2; b.TextColor3=n==name and C.text or C.muted end
+end
+for i,name in ipairs(FLEET_ADMIN and {"General","Player","Autre","Farming","Role","Control","Settings"} or {"General","Player","Autre","Farming","Role","Settings"}) do
+    local b
+    if name=="Settings" then b=button(side,"Settings",UDim2.new(1,-16,0,40),UDim2.new(0,8,1,-49),C.panel2)
+    else b=button(navList,name,UDim2.new(1,0,0,40),UDim2.fromOffset(0,0),C.panel2); b.LayoutOrder=i end
+    tabs[name]=b; b.Activated:Connect(function() showPage(name) end)
+end
+showPage("General")
+local orders={}
+local function card(parent,height)
+    local f=frame(parent,UDim2.new(1,-1,0,height),UDim2.fromOffset(0,0),C.panel); round(f,10); stroke(f,C.border,.65)
+    orders[parent]=(orders[parent] or 0)+1; f.LayoutOrder=orders[parent]; return f
+end
+local function toggle(parent,title,desc,callback)
+    local f=card(parent,60)
+    local titleLabel=label(f,title,UDim2.fromOffset(13,8),UDim2.new(1,-89,0,20),13,C.text,true)
+    local sub=label(f,desc,UDim2.fromOffset(13,31),UDim2.new(1,-89,0,18),11,C.muted)
+    local b=button(f,"",UDim2.fromOffset(48,26),UDim2.new(1,-61,.5,-13),C.panel2); round(b,18)
+    local knob=frame(b,UDim2.fromOffset(20,20),UDim2.fromOffset(3,3),C.text); round(knob,12)
+    local active=false
+    local function set(v,silent)
+        active=v==true
+        TweenService:Create(b,TweenInfo.new(.13),{BackgroundColor3=active and C.on or C.panel2}):Play()
+        TweenService:Create(knob,TweenInfo.new(.13),{Position=active and UDim2.new(1,-23,0,3) or UDim2.fromOffset(3,3)}):Play()
+        if not silent then callback(active) end
+    end
+    b.Activated:Connect(function() set(not active) end)
+    return set,titleLabel,sub
+end
+local function action(parent,title,desc,callback,caption,color)
+    local f=card(parent,60)
+    label(f,title,UDim2.fromOffset(13,8),UDim2.new(1,-116,0,21),13,C.text,true)
+    label(f,desc,UDim2.fromOffset(13,31),UDim2.new(1,-116,0,18),11,C.muted)
+    local b=button(f,caption or "UTILISER",UDim2.fromOffset(96,30),UDim2.new(1,-108,.5,-15),color or C.accent)
+    b.Activated:Connect(callback); return b
+end
+local function statusCard(parent,initial)
+    local f=card(parent,43)
+    return label(f,initial,UDim2.fromOffset(13,0),UDim2.new(1,-25,1,0),11,C.muted,true)
+end
+local sliderInput=nil
+connect(UIS.InputChanged,function(input)
+    if sliderInput and (input.UserInputType==Enum.UserInputType.MouseMovement or input==sliderInput.touch) then sliderInput.update(input) end
+end)
+connect(UIS.InputEnded,function(input)
+    if sliderInput and (input.UserInputType==Enum.UserInputType.MouseButton1 or input==sliderInput.touch) then sliderInput=nil end
+end)
+local function slider(parent,title,min,max,init,suffix,callback)
+    local f=card(parent,75)
+    label(f,title,UDim2.fromOffset(13,9),UDim2.new(1,-73,0,22),13,C.text,true)
+    local v=label(f,"",UDim2.new(1,-68,0,9),UDim2.fromOffset(55,22),13,C.red,true); v.TextXAlignment=Enum.TextXAlignment.Right
+    local hit=button(f,"",UDim2.new(1,-26,0,29),UDim2.fromOffset(13,36),C.panel); hit.AutoButtonColor=false; hit.BackgroundTransparency=1
+    local track=frame(hit,UDim2.new(1,0,0,7),UDim2.new(0,0,.5,-3),C.panel2); round(track,6)
+    local fill=frame(track,UDim2.new(0,0,1,0),UDim2.fromOffset(0,0),C.red); round(fill,6)
+    local thumb=frame(track,UDim2.fromOffset(15,15),UDim2.fromScale(0,.5),C.text); thumb.AnchorPoint=Vector2.new(.5,.5); round(thumb,9)
+    local function set(x,silent)
+        x=math.clamp(math.floor(x+.5),min,max)
+        local a=(x-min)/(max-min)
+        v.Text=tostring(x)..(suffix or ""); fill.Size=UDim2.fromScale(a,1); thumb.Position=UDim2.fromScale(a,.5)
+        if not silent then callback(x) end
+    end
+    local function update(input)
+        if hit.AbsoluteSize.X>0 then set(min+math.clamp((input.Position.X-hit.AbsolutePosition.X)/hit.AbsoluteSize.X,0,1)*(max-min)) end
+    end
+    hit.InputBegan:Connect(function(input)
+        if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+            sliderInput={update=update,touch=input.UserInputType==Enum.UserInputType.Touch and input or nil}; update(input)
+        end
+    end)
+    set(init,true); return set
+end
+
+-- ESP — only one switch; player names and dropped gun.
+local esp=false
+local marks={}
+local gunMark=nil
+local function clearMark(m)
+    if m then destroy(m.highlight); destroy(m.tag) end
+end
+local function clearEsp()
+    for p,m in pairs(marks) do clearMark(m); marks[p]=nil end
+    clearMark(gunMark); gunMark=nil
+end
+local function roleColor(p)
+    local c=character(p); local bag=p:FindFirstChildOfClass("Backpack")
+    local function has(n) return (c and c:FindFirstChild(n)) or (bag and bag:FindFirstChild(n)) end
+    if has("Knife") then return C.red end
+    if has("Gun") or has("Revolver") then return Color3.fromRGB(70,165,255) end
+    return Color3.fromRGB(75,220,145)
+end
+local function makeMark(object,adornee,text,col)
+    local h=Instance.new("Highlight"); h.Name="MM2_V4_Highlight"; h.Adornee=object; h.FillColor=col; h.OutlineColor=col; h.FillTransparency=.57; h.OutlineTransparency=.05; h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Parent=object
+    local tag=Instance.new("BillboardGui"); tag.Name="MM2_V4_Tag"; tag.Adornee=adornee; tag.Size=UDim2.fromOffset(180,27); tag.StudsOffset=Vector3.new(0,2.4,0); tag.AlwaysOnTop=true; tag.Parent=adornee
+    local t=label(tag,text,UDim2.fromOffset(0,0),UDim2.fromScale(1,1),13,C.text,true)
+    t.TextXAlignment=Enum.TextXAlignment.Center; t.TextStrokeTransparency=.2
+    return {object=object,adornee=adornee,highlight=h,tag=tag,text=t}
+end
+local function findGun()
+    local d=workspace:FindFirstChild("GunDrop",true)
+    if not d or not d:IsDescendantOf(workspace) then return nil end
+    for _,p in ipairs(Players:GetPlayers()) do local c=character(p); if c and d:IsDescendantOf(c) then return nil end end
+    local part=d:IsA("BasePart") and d or d:FindFirstChildWhichIsA("BasePart",true)
+    if part and not part:IsDescendantOf(workspace) then return nil end
+    return d,part
+end
+local function updateEsp()
+    if not esp then return end
+    for _,p in ipairs(Players:GetPlayers()) do
+        if p~=lp then
+            local c=character(p); local head=c and c:FindFirstChild("Head")
+            if valid(p) and head then
+                local col=roleColor(p); local m=marks[p]
+                if not m or m.object~=c or m.adornee~=head or not m.highlight.Parent then clearMark(m); m=makeMark(c,head,p.Name,col); marks[p]=m end
+                m.highlight.FillColor=col; m.highlight.OutlineColor=col
+            elseif marks[p] then clearMark(marks[p]); marks[p]=nil end
+        end
+    end
+    local d,part=findGun()
+    if part then
+        local object=d:IsA("Model") and d or part
+        if not gunMark or gunMark.object~=object or gunMark.adornee~=part or not gunMark.highlight.Parent then
+            clearMark(gunMark); gunMark=makeMark(object,part,"GUN",C.gold); gunMark.text.TextColor3=C.gold; gunMark.tag.StudsOffset=Vector3.new(0,1.8,0)
+        end
+    elseif gunMark then clearMark(gunMark); gunMark=nil end
+end
+
+-- Local movement options: preserve actual base values before modification.
+local run=false; local runSpeed=32; local runOriginal=nil; local runHum=nil
+local baseLabel
+local function restoreRun()
+    if runHum and runHum.Parent and runOriginal~=nil then runHum.WalkSpeed=runOriginal end
+    runHum=nil; runOriginal=nil
+end
+local function updateRun()
+    local h=humanoid(lp)
+    if run and h then
+        if h~=runHum then restoreRun(); runHum=h; runOriginal=h.WalkSpeed end
+        if h.WalkSpeed~=runSpeed then h.WalkSpeed=runSpeed end
+    end
+    local value=run and runOriginal or (h and h.WalkSpeed)
+    if baseLabel then baseLabel.Text="Run  •  Base : "..(value and string.format("%g",value) or "—") end
+end
+local noclip=false; local collisions={}
+local function restoreCollisions()
+    for part,old in pairs(collisions) do if part.Parent then part.CanCollide=old end end
+    table.clear(collisions)
+end
+local function applyCollisions()
+    local c=character(lp)
+    if c then for _,part in ipairs(c:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if collisions[part]==nil then collisions[part]=part.CanCollide end
+            if part.CanCollide then part.CanCollide=false end
+        end
+    end end
+end
+
+-- Movement modes are mutually exclusive.
+local moveMode=nil
+local farmMode="Safe"
+local farmOn=false
+local selected=nil
+local seatHum=nil; local previousSit=nil
+local followSet,orbitSet,sitSet,farmSet
+local farmStatus
+local farmEpoch=0
+local riskPhysics=nil
+local function restoreRiskPhysics()
+    local saved=riskPhysics
+    riskPhysics=nil
+    if not saved or not saved.h.Parent then return end
+    local h=saved.h
+    pcall(function() if saved.evaluate~=nil then h.EvaluateStateMachine=saved.evaluate end end)
+    h.PlatformStand=saved.platform
+    h.AutoRotate=saved.rotate
+    if saved.r and saved.r.Parent then
+        saved.r.AssemblyLinearVelocity=Vector3.zero
+        saved.r.AssemblyAngularVelocity=Vector3.zero
+    end
+    if not saved.platform and h.Health>0 then
+        -- GettingUp can apply an unwanted impulse when a character is in geometry.
+        pcall(function() h:ChangeState(Enum.HumanoidStateType.Freefall) end)
+    end
+end
+local function enableRiskPhysics()
+    local h=humanoid(lp); local r=root(lp)
+    if not h or not r then return end
+    if not riskPhysics or riskPhysics.h~=h or riskPhysics.r~=r then
+        restoreRiskPhysics()
+        riskPhysics={h=h,r=r,platform=h.PlatformStand,rotate=h.AutoRotate,pose=r.CFrame,container=nil}
+        pcall(function() riskPhysics.evaluate=h.EvaluateStateMachine end)
+        h.PlatformStand=true; h.AutoRotate=false
+        pcall(function() h:ChangeState(Enum.HumanoidStateType.Physics) end)
+        pcall(function() h.EvaluateStateMachine=false end)
+    end
+    applyCollisions()
+    r.AssemblyLinearVelocity=Vector3.zero
+    r.AssemblyAngularVelocity=Vector3.zero
+end
+local function syncRiskPose()
+    local state=riskPhysics
+    if not state or not state.r or not state.r.Parent then return end
+    local r=state.r
+    -- Real map removal/character changes invalidate the old flight reference.
+    -- Do not pull a newly spawned or legitimately relocated avatar to an old map.
+    if state.container and not state.container:IsDescendantOf(workspace) then
+        state.pose=r.CFrame; state.container=nil
+    end
+    r.CFrame=state.pose
+    r.AssemblyLinearVelocity=Vector3.zero
+    r.AssemblyAngularVelocity=Vector3.zero
+end
+local function restoreSeat()
+    if seatHum and seatHum.Parent and previousSit~=nil then seatHum.Sit=previousSit end
+    seatHum=nil; previousSit=nil
+end
+local function stopWalk()
+    local h=humanoid(lp); local r=root(lp)
+    if h and r then h:MoveTo(r.Position) end
+end
+local function stopMovement()
+    local previous=moveMode
+    moveMode=nil; farmOn=false; farmEpoch=farmEpoch+1
+    restoreRiskPhysics()
+    if previous then stopWalk() end
+    restoreSeat()
+    if not noclip then restoreCollisions() end
+    if followSet then followSet(false,true) end
+    if orbitSet then orbitSet(false,true) end
+    if sitSet then sitSet(false,true) end
+    if farmSet then farmSet(false,true) end
+    if previous=="Farm" and farmStatus then farmStatus.Text="Farming arrêté" end
+end
+
+-- GENERAL
+toggle(general,"Player ESP","Pseudos, silhouettes par rôle + Gun au sol",function(on) esp=on; if on then updateEsp() else clearEsp() end end)
+local _,runTitle=toggle(general,"Run  •  Base : —","La vitesse de base est restaurée à l’arrêt",function(on)
+    run=on
+    if run then updateRun() else restoreRun(); updateRun() end
+end)
+baseLabel=runTitle; updateRun()
+slider(general,"Run Speed",16,150,runSpeed,"",function(v) runSpeed=v; if run then updateRun() end end)
+toggle(general,"Noclip","Traverser les obstacles",function(on) noclip=on; if not on and not (farmOn and farmMode=="Risk") then restoreCollisions() end end)
+local generalStatus=statusCard(general,"Prêt")
+local gunRuntime={}
+do
+    local auto=false
+    local lastScan=-math.huge
+    local lastAttempt=-math.huge
+    local lastDrop=nil
+    local function hasRoleWeapon()
+        local char=character(lp)
+        local bag=lp:FindFirstChildOfClass("Backpack")
+        for _,parent in pairs({char,bag}) do
+            for _,obj in ipairs(parent:GetChildren()) do
+                local n=obj.Name:lower()
+                if obj:IsA("Tool") and (n=="knife" or n=="gun" or n=="revolver") then return true end
+            end
+        end
+        return false
+    end
+    local function teleportDrop(d,p)
+        local r=root(lp)
+        if not valid(lp) or not d or not p or not r or not d:IsDescendantOf(workspace) then return false end
+        -- Preserve the character's position / rotation. Only move the dropped gun.
+        return pcall(function()
+            if d:IsA("Model") then d:PivotTo(r.CFrame)
+            else p.CFrame=r.CFrame end
+        end)
+    end
+    action(general,"Teleport Gun","Rapprocher le revolver au sol",function()
+        local d,p=findGun()
+        if teleportDrop(d,p) then generalStatus.Text="Gun • déplacement demandé"
+        else generalStatus.Text="Aucun revolver au sol détecté / disponible" end
+    end)
+    function gunRuntime.update(force)
+        if not auto or not alive then return end
+        local now=os.clock()
+        if not force and now-lastScan<.20 then return end
+        lastScan=now
+        if not valid(lp) or hasRoleWeapon() then
+            lastDrop=nil
+            generalStatus.Text="Auto Gun • en attente (rôle / personnage)"
+            return
+        end
+        local d,p=findGun()
+        if not d or not p then
+            lastDrop=nil; generalStatus.Text="Auto Gun • attente du revolver"
+            return
+        end
+        if d~=lastDrop or now-lastAttempt>=.55 then
+            lastDrop=d; lastAttempt=now
+            if teleportDrop(d,p) then generalStatus.Text="Auto Gun • récupération demandée"
+            else generalStatus.Text="Auto Gun • déplacement indisponible" end
+        end
+    end
+    toggle(general,"Auto TP Gun","Rapproche chaque nouveau GunDrop",function(on)
+        auto=on; lastDrop=nil; lastScan=-math.huge; lastAttempt=-math.huge
+        if on then gunRuntime.update(true)
+        else generalStatus.Text="Auto Gun • désactivé" end
+    end)
+    function gunRuntime.reset()
+        lastDrop=nil; lastScan=-math.huge; lastAttempt=-math.huge
+    end
+    function gunRuntime.cleanup() auto=false; lastDrop=nil end
+    -- First attempt immediately when the drop appears; polling covers late parts
+    -- or missed spawn events and limits repeated pickup attempts.
+    if workspace.DescendantAdded then
+        connect(workspace.DescendantAdded,function(obj)
+            if auto and obj.Name=="GunDrop" then
+                task.defer(function() if auto and alive then gunRuntime.update(true) end end)
+            end
+        end)
+    end
+end
+
+-- PLAYER
+local playerStatus=statusCard(playerPage,"Sélectionne un joueur")
+local listCard=card(playerPage,172)
+label(listCard,"JOUEURS DU SERVEUR",UDim2.fromOffset(13,7),UDim2.new(1,-26,0,22),11,C.muted,true)
+local list=Instance.new("ScrollingFrame"); list.Position=UDim2.fromOffset(12,33); list.Size=UDim2.new(1,-24,1,-44); list.BackgroundTransparency=1; list.BorderSizePixel=0; list.ScrollBarThickness=3; list.ScrollBarImageColor3=C.accent; list.CanvasSize=UDim2.fromOffset(0,0); list.Parent=listCard
+local playerLayout=Instance.new("UIListLayout"); playerLayout.Padding=UDim.new(0,5); playerLayout.SortOrder=Enum.SortOrder.Name; playerLayout.Parent=list
+connect(playerLayout:GetPropertyChangedSignal("AbsoluteContentSize"),function() list.CanvasSize=UDim2.fromOffset(0,playerLayout.AbsoluteContentSize.Y+4) end)
+local marked=false; local markedObject=nil
+local spectating=false; local previousCameraSubject=nil
+local function refreshSelectedHighlight()
+    local c=character(selected)
+    if not marked or not valid(selected) then destroy(markedObject); markedObject=nil; return end
+    if markedObject and markedObject.Parent==c then return end
+    destroy(markedObject)
+    local h=Instance.new("Highlight"); h.Name="MM2_Selected"; h.Adornee=c; h.FillColor=C.gold; h.OutlineColor=C.gold; h.FillTransparency=1; h.OutlineTransparency=.05; h.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop; h.Parent=c; markedObject=h
+end
+local function stopSpectate()
+    if not spectating then return end
+    local cam=workspace.CurrentCamera; local h=humanoid(lp)
+    if cam then if h then cam.CameraSubject=h elseif previousCameraSubject and previousCameraSubject.Parent then cam.CameraSubject=previousCameraSubject end end
+    spectating=false; previousCameraSubject=nil
+end
+local function refreshPlayers(skip)
+    for _,ch in ipairs(list:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+    for _,p in ipairs(Players:GetPlayers()) do if p~=lp and p~=skip then
+        local b=button(list,p.DisplayName.."  (@"..p.Name..")",UDim2.new(1,-5,0,30),UDim2.fromOffset(0,0),p==selected and C.accent or C.panel2)
+        b.Name=p.Name; b.TextXAlignment=Enum.TextXAlignment.Left; b.TextTruncate=Enum.TextTruncate.AtEnd
+        local pad=Instance.new("UIPadding"); pad.PaddingLeft=UDim.new(0,10); pad.Parent=b
+        b.Activated:Connect(function()
+            if selected~=p then
+                if moveMode=="Follow" or moveMode=="Orbit" or moveMode=="Sit" then stopMovement() end
+                if spectating then stopSpectate() end
+            end
+            selected=p; playerStatus.Text="Sélection : "..p.Name; refreshSelectedHighlight(); refreshPlayers()
+        end)
+    end end
+end
+refreshPlayers()
+local function needTarget()
+    if valid(selected) and valid(lp) then return true end
+    playerStatus.Text="Joueur ou personnage indisponible"; return false
+end
+action(playerPage,"Téléportation","Directement au-dessus du joueur choisi",function()
+    if not needTarget() then return end
+    stopMovement()
+    stopSpectate()
+    local r=root(lp); local target=root(selected); local targetHum=humanoid(selected)
+    if not r or not target or not targetHum then return end
+    local offset=(targetHum.Sit or targetHum.SeatPart~=nil) and 2.5 or 1.5
+    local destination=target.Position+Vector3.new(0,offset,0)
+    -- Same X/Z as the target, world-space height offset: never behind the target.
+    r.CFrame=r.CFrame+(destination-r.Position)
+    r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero
+    playerStatus.Text="TP sur "..selected.Name.." (+"..offset.." studs)"
+end,"TP")
+toggle(playerPage,"Surligner le joueur","Contour doré sur la sélection",function(on) marked=on; refreshSelectedHighlight() end)
+action(playerPage,"Spectate","Regarder le joueur sélectionné",function()
+    if needTarget() then
+        local cam=workspace.CurrentCamera
+        if cam then if not spectating then previousCameraSubject=cam.CameraSubject end; cam.CameraSubject=humanoid(selected); spectating=true; playerStatus.Text="Spectateur : "..selected.Name end
+    end
+end)
+action(playerPage,"Arrêter spectateur","Revenir à ta caméra",function() stopSpectate(); playerStatus.Text="Caméra normale" end,"STOP")
+local function chooseMove(mode,on,set)
+    if on then
+        if not needTarget() then set(false,true); return end
+        stopMovement(); moveMode=mode; set(true,true); playerStatus.Text=mode.." : "..selected.Name
+    elseif moveMode==mode then stopMovement(); playerStatus.Text="Déplacement arrêté" end
+end
+followSet=toggle(playerPage,"Follow","Suivre le joueur à pied",function(on) chooseMove("Follow",on,followSet) end)
+orbitSet=toggle(playerPage,"Orbit","Tourner autour du joueur",function(on) chooseMove("Orbit",on,orbitSet) end)
+sitSet=toggle(playerPage,"Sit on Head","T’asseoir sur sa tête (ton avatar seulement)",function(on) chooseMove("Sit",on,sitSet) end)
+
+-- ROLE — standard Roblox Tool activation, with local role/tool checks.
+-- A trigger distance is not an increase in the authoritative weapon range.
+local roleRuntime={}
+do
+    local cfg={aura=false,range=10,aim=false,autoShoot=false,eShot=false}
+    local pendingUntil=0
+    local lastEquip=-math.huge
+    local equippedAt=-math.huge
+    local lastKnife=-math.huge
+    local lastGun=-math.huge
+    local aimTarget=nil
+    local aimReady=0
+    local silent={installed=false,mouseHook=false,shotHook=false,installTried=false,gun=nil,target=nil,
+        reads=0,shotReads=0,attempt=nil,paused=false,untilTime=0,lastPath="—"}
+    local mouse=nil
+    local lastRolePoll=-math.huge
+    local lastRoleWarning=-math.huge
+    local roleInfo=statusCard(rolePage,"Rôle détecté : —")
+    local function section(title,color)
+        local f=card(rolePage,35)
+        label(f,title,UDim2.fromOffset(13,0),UDim2.new(1,-26,1,0),13,color,true)
+    end
+    section("MURDERER",C.red)
+    toggle(rolePage,"Kill Aura","Tente un coup de couteau sur le joueur le plus proche",function(on) cfg.aura=on end)
+    slider(rolePage,"Distance de déclenchement",1,50,cfg.range," studs",function(v) cfg.range=v end)
+    section("SHERIFF / HERO",Color3.fromRGB(70,165,255))
+    toggle(rolePage,"Visée assistée","Silent Aim • caméra libre, tir manuel",function(on) cfg.aim=on; silent.paused=false; silent.installTried=false end)
+    toggle(rolePage,"Auto Shoot","Tir automatique • sans bouger la caméra",function(on) cfg.autoShoot=on; silent.paused=false; silent.installTried=false; silent.attempt=nil end)
+    toggle(rolePage,"Tir rapide [E]","E = équipe et tente un tir sans tourner",function(on) cfg.eShot=on; silent.paused=false; silent.installTried=false; if not on then pendingUntil=0 end end)
+    local roleStatus=statusCard(rolePage,"Toutes les options Role sont désactivées")
+    local shotStatus=statusCard(rolePage,"Tir : en attente")
+    local function setStatus(s)
+        if roleStatus.Text~=s then roleStatus.Text=s end
+    end
+    local function setShotStatus(s)
+        if shotStatus.Text~=s then shotStatus.Text=s end
+    end
+    local function toolIn(parent,kind)
+        if not parent then return nil end
+        for _,tool in ipairs(parent:GetChildren()) do
+            if tool:IsA("Tool") then
+                local n=tool.Name:lower()
+                if kind=="Knife" and n=="knife" then return tool end
+                if kind=="Gun" and (n=="gun" or n=="revolver") then return tool end
+            end
+        end
+        return nil
+    end
+    local function findRoleTool(player,kind)
+        return toolIn(character(player),kind) or toolIn(player and player:FindFirstChildOfClass("Backpack"),kind)
+    end
+    local function localRole()
+        if not valid(lp) then return "Attente du personnage",nil end
+        local knife=findRoleTool(lp,"Knife")
+        if knife then return "Murderer",knife end
+        local gun=findRoleTool(lp,"Gun")
+        if gun then return "Sheriff / Hero",gun end
+        return "Innocent / attente",nil
+    end
+    local function closestRoleTarget(onlyMurderer,maxDistance)
+        local r=root(lp); if not r then return nil,nil end
+        local best,dist=nil,maxDistance or math.huge
+        for _,player in ipairs(Players:GetPlayers()) do
+            if player~=lp and valid(player) and (not onlyMurderer or findRoleTool(player,"Knife")) then
+                local other=root(player)
+                local d=(other.Position-r.Position).Magnitude
+                if d<=dist then best=player; dist=d end
+            end
+        end
+        return best,dist
+    end
+    local function equip(tool,now)
+        local char=character(lp)
+        if not char or not tool then return false end
+        if tool.Parent==char then return now>=equippedAt+.16 end
+        local hum=humanoid(lp)
+        if not hum or now-lastEquip<.35 then return false end
+        lastEquip=now
+        equippedAt=now
+        pcall(function() hum:EquipTool(tool) end)
+        return false
+    end
+    local function aimPart(target)
+        if not valid(target) or not valid(lp) then return nil end
+        local c=character(target)
+        if not c then return nil end
+        for _,name in ipairs({"UpperTorso","Torso","HumanoidRootPart","Head"}) do
+            local part=c:FindFirstChild(name)
+            if part and part:IsA("BasePart") then return part end
+        end
+        return nil
+    end
+    local function clearSilent()
+        silent.gun=nil; silent.target=nil; silent.untilTime=0
+    end
+    local function redirectActive()
+        return alive and not spectating and moveMode==nil and
+            (cfg.aim or (cfg.autoShoot and not silent.paused) or
+                (cfg.eShot and (pendingUntil>0 or os.clock()<silent.untilTime)))
+    end
+    local function equippedGun()
+        if not redirectActive() then return nil end
+        local gun=toolIn(character(lp),"Gun")
+        if not gun or findRoleTool(lp,"Knife") then return nil end
+        return gun
+    end
+    local function shotPoint(gun)
+        if not redirectActive() or not gun or gun.Parent~=character(lp) then return nil end
+        local target=silent.target
+        if not target or not valid(target) or not findRoleTool(target,"Knife") then
+            target=closestRoleTarget(true,nil)
+        end
+        local part=target and aimPart(target)
+        if not part then return nil end
+        local mine=root(lp)
+        if not mine then return nil end
+        local handle=gun:FindFirstChild("Handle")
+        local origin=handle and handle:IsA("BasePart") and handle.Position or mine.Position+Vector3.new(0,1.3,0)
+        local goal=part.Position
+        local delta=goal-origin
+        if delta.Magnitude<.01 then return nil end
+        local params=RaycastParams.new()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+        params.FilterDescendantsInstances={character(lp)}
+        -- A wall is not a reason to cancel the shot. Preserve the first impact
+        -- along its line, rather than asking the gun to hit through an obstacle.
+        local hit=workspace:Raycast(origin,delta,params)
+        if hit then
+            local blocked=not hit.Instance:IsDescendantOf(character(target))
+            return hit.Position,hit.Instance,blocked
+        end
+        return goal,part,false
+    end
+    local function hook(name,fn)
+        local ok,previous=pcall(function()
+            local handler=fn
+            if type(newcclosure)=="function" then handler=newcclosure(handler) end
+            return hookmetamethod(game,name,handler)
+        end)
+        return ok and type(previous)=="function" and previous or nil
+    end
+    local function installMouseHook()
+        if silent.mouseHook or type(getcallingscript)~="function" then return end
+        local ok,m=pcall(function() return lp:GetMouse() end)
+        if not ok or not m then return end
+        mouse=m
+        local original
+        original=hook("__index",function(obj,key)
+            if obj==mouse and redirectActive() and type(key)=="string" then
+                local prop=key:lower()
+                if prop=="hit" or prop=="target" or prop=="unitray" then
+                    local success,value=pcall(function()
+                        if type(checkcaller)=="function" and checkcaller() then return nil end
+                        local caller=getcallingscript()
+                        local gun=equippedGun()
+                        if not gun or not caller or not caller:IsDescendantOf(gun) then return nil end
+                        local point,part,blocked=shotPoint(gun)
+                        if not point then return nil end
+                        local result
+                        if prop=="hit" then result=CFrame.new(point)
+                        elseif prop=="target" then result=part
+                        else
+                            local ray=original(obj,key)
+                            local delta=point-ray.Origin
+                            if delta.Magnitude<.01 then return nil end
+                            result=Ray.new(ray.Origin,delta.Unit)
+                        end
+                        silent.reads=silent.reads+1
+                        silent.lastPath=blocked and "souris • obstacle" or "souris • cible"
+                        return result
+                    end)
+                    if success and value~=nil then return value end
+                end
+            end
+            return original(obj,key)
+        end)
+        silent.mouseHook=original~=nil
+    end
+    local function isShotRemote(remote,gun)
+        if not remote or not gun or not remote:IsDescendantOf(gun) then return false end
+        -- Only an existing shot/beam remote inside this exact equipped gun is
+        -- eligible. Never change unrelated remote requests or invent arguments.
+        local node=remote
+        while node and node~=gun do
+            local name=node.Name:lower():gsub("[^%w]","")
+            if name:find("shoot",1,true) or name:find("createbeam",1,true) or
+                name:find("bullet",1,true) or name:find("gunfire",1,true) or
+                name=="fire" or name=="shot" or name=="firegun" then return true end
+            node=node.Parent
+        end
+        return false
+    end
+    local function installShotHook()
+        if silent.shotHook or type(getnamecallmethod)~="function" then return end
+        local original
+        original=hook("__namecall",function(obj,...)
+            if not redirectActive() then return original(obj,...) end
+            local method=getnamecallmethod()
+            if method~="FireServer" and method~="InvokeServer" then return original(obj,...) end
+            local args=table.pack(...)
+            local ok,changed=pcall(function()
+                local gun=equippedGun()
+                if not gun or not isShotRemote(obj,gun) then return false end
+                if method=="FireServer" and not obj:IsA("RemoteEvent") then return false end
+                if method=="InvokeServer" and not obj:IsA("RemoteFunction") then return false end
+                -- A unique Vector3 is the only supported endpoint shape.
+                -- Do not guess which argument to alter on ambiguous signatures.
+                local index=nil
+                for i=1,args.n do
+                    local kind=typeof(args[i])
+                    if kind=="Vector3" then
+                        if index then return false end
+                        index=i
+                    elseif kind=="CFrame" or kind=="Ray" then return false end
+                end
+                if not index then return false end
+                local point,_,blocked=shotPoint(gun)
+                if not point then return false end
+                args[index]=point
+                silent.reads=silent.reads+1; silent.shotReads=silent.shotReads+1
+                silent.lastPath=blocked and "appel gun • obstacle" or "appel gun • cible"
+                return true
+            end)
+            if ok and changed then return original(obj,table.unpack(args,1,args.n)) end
+            return original(obj,...)
+        end)
+        silent.shotHook=original~=nil
+    end
+    local function installSilent()
+        if silent.installed then return true end
+        if silent.installTried then return false end
+        silent.installTried=true
+        if type(hookmetamethod)~="function" then return false end
+        installMouseHook()
+        installShotHook()
+        silent.installed=silent.mouseHook or silent.shotHook
+        if silent.installed then
+            setShotStatus("Tir : "..(silent.mouseHook and "souris " or "")..(silent.shotHook and "+ appel gun" or ""))
+        else setShotStatus("Tir : API de redirection indisponible") end
+        return silent.installed
+    end
+    local function tryActivate(tool)
+        if not tool or tool.Parent~=character(lp) or tool.Enabled==false then return false end
+        return pcall(function() tool:Activate() end)
+    end
+    function roleRuntime.keyPressed()
+        if not cfg.eShot or not alive then return end
+        local name,gun=localRole()
+        if name~="Sheriff / Hero" or not gun then setStatus("E • aucun gun de Sheriff / Hero"); return end
+        if spectating or moveMode~=nil then setStatus("E • arrête le déplacement automatique / spectate"); return end
+        silent.paused=false
+        pendingUntil=os.clock()+4
+        lastRolePoll=-math.huge
+        setStatus("E • recherche du meurtrier…")
+        setShotStatus("Tir : touche E détectée")
+        roleRuntime.onRender()
+    end
+    function roleRuntime.reset()
+        pendingUntil=0; lastEquip=-math.huge; equippedAt=-math.huge
+        lastKnife=-math.huge; lastGun=-math.huge; aimTarget=nil; aimReady=0
+        silent.attempt=nil; silent.paused=false; clearSilent()
+    end
+    function roleRuntime.update()
+        if not alive then return end
+        local now=os.clock()
+        local enabled=cfg.aura or cfg.aim or cfg.autoShoot or cfg.eShot
+        if now-lastRolePoll<(enabled and .08 or .3) then return end
+        local name,tool=localRole()
+        local title="Rôle détecté : "..name
+        if roleInfo.Text~=title then roleInfo.Text=title end
+        lastRolePoll=now
+        if not enabled then
+            aimTarget=nil; pendingUntil=0; clearSilent(); silent.attempt=nil
+            setStatus("Toutes les options Role sont désactivées")
+            return
+        end
+        if not cfg.eShot then pendingUntil=0 end
+        if pendingUntil>0 and now>pendingUntil then pendingUntil=0; setStatus("E • tir indisponible / délai expiré") end
+        if spectating or moveMode~=nil then
+            pendingUntil=0; aimTarget=nil; clearSilent(); silent.attempt=nil
+            setStatus("Role en pause pendant le farming ou le déplacement")
+            return
+        end
+        if name=="Murderer" then
+            pendingUntil=0; aimTarget=nil; clearSilent(); silent.attempt=nil
+            if not cfg.aura or not tool then setStatus("Aura • désactivée"); return end
+            if now-lastKnife<.55 then return end
+            local target,d=closestRoleTarget(false,cfg.range)
+            if not target then setStatus("Aura • aucun joueur dans la distance choisie"); return end
+            if not equip(tool,now) then setStatus("Aura • équipement du couteau…"); return end
+            if now-lastKnife>=.55 then
+                local r=root(lp); local tr=root(target)
+                if r and tr then
+                    local flat=Vector3.new(tr.Position.X,r.Position.Y,tr.Position.Z)
+                    if (flat-r.Position).Magnitude>.05 then r.CFrame=CFrame.lookAt(r.Position,flat) end
+                end
+                lastKnife=now
+                if tryActivate(tool) then setStatus("Aura • coup demandé : "..target.Name.." ("..math.floor(d+.5).." studs)") end
+            end
+            return
+        end
+        if name~="Sheriff / Hero" or not tool then
+            aimTarget=nil; pendingUntil=0; clearSilent(); silent.attempt=nil
+            setStatus("Aucune arme de rôle détectée")
+            return
+        end
+        if silent.attempt then
+            local attempt=silent.attempt
+            if silent.reads>attempt.reads then
+                silent.attempt=nil
+                setStatus("Sheriff • point de visée redirigé")
+                setShotStatus("Tir : "..silent.lastPath)
+            elseif now>=attempt.deadline then
+                silent.attempt=nil; silent.paused=true; clearSilent()
+                setStatus("Sheriff • tir non redirigé")
+                setShotStatus("Tir : aucune redirection détectée")
+            end
+        end
+        local wantsShot=(cfg.autoShoot and not silent.paused) or pendingUntil>0
+        local wielding=tool.Parent==character(lp)
+        local active=cfg.aim or wantsShot or silent.attempt~=nil or now<silent.untilTime
+        if not active then
+            aimTarget=nil; clearSilent()
+            if silent.paused then setStatus("Silent Aim • tir non redirigé / en pause")
+            elseif cfg.eShot then setStatus("E • prêt pour un tir rapide")
+            else setStatus("Options Sheriff désactivées") end
+            return
+        end
+        local canRedirect=installSilent()
+        if not canRedirect and pendingUntil<=0 then
+            clearSilent()
+            setStatus("Silent Aim • redirection indisponible")
+            return
+        end
+        if not wantsShot and not wielding then
+            aimTarget=nil; clearSilent()
+            setStatus("Visée • équipe ton gun")
+            return
+        end
+        local target=closestRoleTarget(true,nil)
+        if not target then aimTarget=nil; clearSilent(); setStatus("Sheriff • meurtrier non identifié"); return end
+        if not aimPart(target) then aimTarget=nil; clearSilent(); setStatus("Sheriff • personnage cible indisponible"); return end
+        if wantsShot and not equip(tool,now) then clearSilent(); setStatus("Sheriff • équipement du gun…"); return end
+        if tool.Parent~=character(lp) then clearSilent(); return end
+        silent.gun=tool; silent.target=target
+        if aimTarget~=target then aimTarget=target; aimReady=now end
+        if not wantsShot then
+            if now<silent.untilTime then return end
+            if not silent.attempt then
+                if silent.paused then setStatus("Silent Aim • tir non redirigé / en pause")
+                else setStatus("Silent Aim • prêt : "..target.Name) end
+            end
+            return
+        end
+        if not silent.attempt and now>=aimReady and now-lastGun>=.9 and tool.Enabled~=false then
+            lastGun=now
+            silent.untilTime=now+1
+            local before=silent.reads
+            local ok=tryActivate(tool)
+            if ok then
+                pendingUntil=0
+                if canRedirect then
+                    silent.attempt={reads=before,deadline=now+1}
+                    setStatus("Sheriff • tir demandé sur "..target.Name)
+                    setShotStatus("Tir : activation demandée")
+                else
+                    setStatus("E • gun activé, visée normale")
+                    setShotStatus("Tir : sans redirection (API indisponible)")
+                end
+            else
+                setStatus("Sheriff • activation du gun indisponible")
+                setShotStatus("Tir : Tool:Activate a échoué")
+            end
+        end
+    end
+    function roleRuntime.onRender()
+        local ok,err=pcall(roleRuntime.update)
+        if not ok then
+            pendingUntil=0; clearSilent(); silent.attempt=nil; setStatus("Role • erreur d'activation")
+            if os.clock()-lastRoleWarning>=5 then
+                lastRoleWarning=os.clock()
+                warn("[MM2 V6.1 Bot Role] "..tostring(err))
+            end
+        end
+    end
+    function roleRuntime.bind()
+        connect(RunService.Heartbeat,roleRuntime.onRender)
+    end
+    function roleRuntime.cleanup()
+        pendingUntil=0
+        cfg.aura=false; cfg.aim=false; cfg.autoShoot=false; cfg.eShot=false
+        clearSilent(); silent.attempt=nil
+        -- An installed hook is now inert; leave later hooks alone rather than
+        -- restoring a global metamethod and disrupting unrelated code.
+    end
+end
+
+-- AUTRE — capture values only while an option is enabled.
+local lightingOriginal=nil
+local function setLight(on)
+    if on then
+        if not lightingOriginal then lightingOriginal={Brightness=Lighting.Brightness,ClockTime=Lighting.ClockTime,GlobalShadows=Lighting.GlobalShadows,Ambient=Lighting.Ambient,OutdoorAmbient=Lighting.OutdoorAmbient} end
+        Lighting.Brightness=3; Lighting.ClockTime=14; Lighting.GlobalShadows=false; Lighting.Ambient=Color3.fromRGB(190,190,190); Lighting.OutdoorAmbient=Lighting.Ambient
+    elseif lightingOriginal then for prop,value in pairs(lightingOriginal) do Lighting[prop]=value end; lightingOriginal=nil end
+end
+local gravityOriginal=nil
+local function setGravity(on)
+    if on then if not gravityOriginal then gravityOriginal=workspace.Gravity end; workspace.Gravity=90
+    elseif gravityOriginal then workspace.Gravity=gravityOriginal; gravityOriginal=nil end
+end
+local jumpOn=false; local jumpSaved=nil
+local function restoreJump()
+    if jumpSaved and jumpSaved.h.Parent then local h=jumpSaved.h; h.UseJumpPower=jumpSaved.use; h.JumpPower=jumpSaved.power; h.JumpHeight=jumpSaved.height end
+    jumpSaved=nil
+end
+local function applyJump()
+    local h=humanoid(lp)
+    if jumpOn and h then
+        if not jumpSaved or jumpSaved.h~=h then restoreJump(); jumpSaved={h=h,use=h.UseJumpPower,power=h.JumpPower,height=h.JumpHeight} end
+        h.UseJumpPower=true; h.JumpPower=85
+    end
+end
+local fovSaved=nil; local fovSlider
+local function setFov(v)
+    local cam=workspace.CurrentCamera
+    if cam then if not fovSaved then fovSaved=cam.FieldOfView end; cam.FieldOfView=v end
+end
+local function restoreFov()
+    local cam=workspace.CurrentCamera
+    if cam and fovSaved then cam.FieldOfView=fovSaved end
+    fovSaved=nil
+    if cam and fovSlider then fovSlider(cam.FieldOfView,true) end
+end
+toggle(fun,"Fullbright","Éclairage plus clair",setLight)
+toggle(fun,"Low Gravity","Sauts plus flottants",setGravity)
+toggle(fun,"Jump Boost","Augmenter la hauteur du saut",function(on) jumpOn=on; if on then applyJump() else restoreJump() end end)
+fovSlider=slider(fun,"Champ de vision (FOV)",50,120,(workspace.CurrentCamera and workspace.CurrentCamera.FieldOfView or 70),"°",setFov)
+action(fun,"Réinitialiser le FOV","Restaurer la valeur précédente",restoreFov,"RESET")
+
+-- FARMING — the visible bag count is the only evidence for a full bag.
+-- No reset is issued for an empty map, a missing HUD or an ambiguous counter.
+local capacity=40
+local resetOnFull=false
+local bagStatus=statusCard(farming,"Sac : — / 40")
+farmStatus=statusCard(farming,"Farming arrêté")
+local coinStatus=statusCard(farming,"Pièces détectées : —")
+local function choice(parent,title,opts,initial,callback)
+    local f=card(parent,78); label(f,title,UDim2.fromOffset(13,5),UDim2.new(1,-25,0,23),13,C.text,true)
+    local btns={}
+    local function paint(v) for key,b in pairs(btns) do b.BackgroundColor3=key==v and C.accent or C.panel2 end end
+    for i,item in ipairs(opts) do
+        local b=button(f,item[2],UDim2.new(.5,-17,0,31),UDim2.new((i-1)*.5,13,0,35),C.panel2); btns[item[1]]=b
+        b.Activated:Connect(function() paint(item[1]); callback(item[1]) end)
+    end
+    paint(initial)
+end
+local fullSince=nil
+local fullLatched=false
+local safeRecovery={enabled=false,since=nil,lastCount=nil,hudKnown=false,near=nil}
+local function clearSafeRecovery()
+    safeRecovery.since=nil; safeRecovery.lastCount=nil; safeRecovery.hudKnown=false; safeRecovery.near=nil
+end
+local function resetPickupTimer()
+    if safeRecovery.enabled and farmMode=="Safe" and farmOn then safeRecovery.since=os.clock() end
+end
+local countCandidate=nil
+local bagFull=false
+local coinTarget=nil
+local farmWalking=false
+local RISK_SPEED=18
+local lastFarmJump=-math.huge
+local ignored={}
+local coinContainers={}
+local nextContainerScan=0
+local riskCache={items={},epoch=-1,count=0,containers=0}
+local function canCollect()
+    -- Missing/ambiguous HUD does not block movement, but never authorizes reset.
+    return not bagFull
+end
+local function resetFarmCache()
+    clearSafeRecovery()
+    riskCache.items={}; riskCache.epoch=-1
+    fullSince=nil; fullLatched=false; countCandidate=nil; bagFull=false; coinTarget=nil; farmWalking=false; lastFarmJump=-math.huge; table.clear(ignored); table.clear(coinContainers); nextContainerScan=0; coinStatus.Text="Pièces détectées : —"
+end
+choice(farming,"Mode de déplacement",{{"Safe","Safe • à pied"},{"Risk","Risk • 18 max"}},"Safe",function(v)
+    if farmMode~=v then
+        local was=farmOn
+        stopMovement(); farmMode=v; resetFarmCache()
+        if was then farmOn=true; moveMode="Farm"; farmSet(true,true); farmStatus.Text="Mode : "..v end
+    end
+end)
+choice(farming,"Capacité du sac",{{40,"Normal • 40"},{50,"Elite • 50"}},40,function(v)
+    capacity=v; resetFarmCache(); bagStatus.Text="Sac : — / "..capacity
+end)
+toggle(farming,"Reset après sac plein","Uniquement après confirmation du compteur",function(on) resetOnFull=on end)
+toggle(farming,"TP si coincé","Safe uniquement • 10 s sans collecte",function(on)
+    safeRecovery.enabled=on
+    clearSafeRecovery()
+end)
+farmSet=toggle(farming,"Auto Farm","Activer ou arrêter la collecte",function(on)
+    if on then
+        stopMovement(); resetFarmCache(); farmOn=true; moveMode="Farm"; farmSet(true,true); farmStatus.Text="Recherche des CoinContainer…"
+    else
+        if moveMode=="Farm" then stopMovement() end
+        farmStatus.Text="Farming arrêté"
+    end
+end)
+local function isVisibleGui(obj)
+    local x=obj
+    while x and x~=pg do
+        if x:IsA("GuiObject") and not x.Visible then return false end
+        if x:IsA("ScreenGui") and not x.Enabled then return false end
+        x=x.Parent
+    end
+    return x==pg
+end
+local function parseCounter(text,cap)
+    -- Accept exact fractions, e.g. 12 / 40, or a fraction followed by a coin label.
+    text=tostring(text or ""):gsub("<[^>]+>",""):lower()
+    local a,b=text:match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+    if not a then a,b=text:match("^%s*coins?%s*:?%s*(%d+)%s*/%s*(%d+)%s*$") end
+    if not a then a,b=text:match("^%s*(%d+)%s*/%s*(%d+)%s*coins?%s*$") end
+    a,b=tonumber(a),tonumber(b)
+    if a and b==cap and a>=0 and a<=cap then return a end
+    return nil
+end
+local function readCounter()
+    local cam=workspace.CurrentCamera
+    if not cam then return nil end
+    local size=cam.ViewportSize
+    local values={}
+    for _,o in ipairs(pg:GetDescendants()) do
+        if (o:IsA("TextLabel") or o:IsA("TextButton")) and not o:IsDescendantOf(gui) and isVisibleGui(o) then
+            local n=parseCounter(o.Text,capacity)
+            local pos=o.AbsolutePosition
+            local inCorner=pos.X+o.AbsoluteSize.X*.5>=size.X*.55 and pos.Y+o.AbsoluteSize.Y*.5>=size.Y*.5
+            local hint=false; local x=o
+            while x and x~=pg do
+                local name=x.Name:lower()
+                if name:find("coin",1,true) or name:find("bag",1,true) or name:find("currency",1,true) then hint=true; break end
+                x=x.Parent
+            end
+            if n~=nil and inCorner and (hint or o.Text:find("/",1,true)) then
+                local verified=hint or o.Text:lower():find("coin",1,true)~=nil
+                values[n]=(values[n]==true or verified)
+            end
+        end
+    end
+    local result=nil; local verified=false
+    for n,v in pairs(values) do if result~=nil and n~=result then return nil,false end; result=n; verified=v end
+    return result,verified
+end
+-- A CoinContainer contains one direct child per pickup; child indices are unstable.
+-- Accept all entries with a world BasePart, irrespective of entry name or map name.
+local function visiblePart(p)
+    return p and p:IsA("BasePart") and p.Transparency<.99
+end
+local function coinPart(entry)
+    if entry:IsA("BasePart") and visiblePart(entry) then return entry end
+    if entry:IsA("Model") and visiblePart(entry.PrimaryPart) then return entry.PrimaryPart end
+    local fallback=nil
+    if entry:IsA("BasePart") and entry.CanTouch then fallback=entry end
+    if entry:IsA("Model") and entry.PrimaryPart and entry.PrimaryPart.CanTouch then fallback=entry.PrimaryPart end
+    for _,v in ipairs(entry:GetDescendants()) do
+        if visiblePart(v) then return v end
+        if not fallback and v:IsA("BasePart") and v.CanTouch then fallback=v end
+    end
+    return fallback
+end
+local function scanContainers()
+    local now=os.clock()
+    if now<nextContainerScan then return end
+    nextContainerScan=now+.65
+    table.clear(coinContainers)
+    for _,top in ipairs(workspace:GetChildren()) do
+        if top.Name:lower()=="coincontainer" then
+            table.insert(coinContainers,top)
+        else
+            for _,child in ipairs(top:GetChildren()) do
+                if child.Name:lower()=="coincontainer" then table.insert(coinContainers,child) end
+            end
+        end
+    end
+    if #coinContainers==0 then
+        for _,obj in ipairs(workspace:GetDescendants()) do
+            if obj.Name:lower()=="coincontainer" then table.insert(coinContainers,obj) end
+        end
+    end
+end
+local function usableCoin(c,includeIgnored)
+    if not c or not c.entry or not c.part or not c.container then return false end
+    if c.entry.Parent~=c.container or not c.container:IsDescendantOf(workspace) then return false end
+    if c.part~=c.entry and not c.part:IsDescendantOf(c.entry) then return false end
+    if not includeIgnored and ignored[c.entry] and ignored[c.entry]>os.clock() then return false end
+    return visiblePart(c.part) or c.part.CanTouch
+end
+local function nearestCoin(includeIgnored)
+    local r=root(lp)
+    scanContainers()
+    if not r then return nil,0,#coinContainers end
+    local best,dist=nil,math.huge
+    local count,containers=0,0
+    for _,container in ipairs(coinContainers) do
+        if container:IsDescendantOf(workspace) then
+            containers=containers+1
+            for _,entry in ipairs(container:GetChildren()) do
+                local part=coinPart(entry)
+                if part then
+                    count=count+1
+                    local c={entry=entry,part=part,container=container}
+                    if usableCoin(c,includeIgnored) then
+                        local d=(part.Position-r.Position).Magnitude
+                        if d<dist then best=c; dist=d end
+                    end
+                end
+            end
+        end
+    end
+    return best,count,containers
+end
+-- Reassess the closest pickup while the current path or flight is in progress.
+local function sameCoin(a,b)
+    return a and b and a.entry==b.entry and a.part==b.part
+end
+local function refreshCoinTarget()
+    local now=os.clock()
+    for entry,untilTime in pairs(ignored) do
+        if untilTime<=now or not entry.Parent then ignored[entry]=nil end
+    end
+    local best,count,containers=nearestCoin()
+    local r=root(lp)
+    if best and r and usableCoin(coinTarget) and not sameCoin(best,coinTarget) then
+        local currentDistance=(coinTarget.part.Position-r.Position).Magnitude
+        local bestDistance=(best.part.Position-r.Position).Magnitude
+        -- Only a tiny tie tolerance, to avoid flickering between equidistant coins.
+        if currentDistance<=bestDistance+.1 then best=coinTarget end
+    end
+    local changed=not sameCoin(best,coinTarget)
+    coinTarget=best
+    coinStatus.Text="Pièces détectées : "..count.."  •  CoinContainer : "..containers
+    if changed and best then
+        farmStatus.Text=farmMode.." • nouvelle cible : "..best.entry.Name
+    end
+    return best,count,containers
+end
+local function safeRecoveryAllowed()
+    return alive and farmOn and moveMode=="Farm" and farmMode=="Safe" and safeRecovery.enabled
+        and canCollect() and valid(lp)
+end
+local function observeSafePickup()
+    if not safeRecoveryAllowed() then safeRecovery.near=nil; return end
+    local r=root(lp)
+    if not r then return end
+    local old=safeRecovery.near
+    if old and not usableCoin(old.coin,true) then
+        -- With no verified HUD, a removed pickup near our avatar is an estimate,
+        -- not proof of collection. Never interpret a far-away removal as ours.
+        if not safeRecovery.hudKnown and (r.Position-old.position).Magnitude<=5 then resetPickupTimer() end
+        safeRecovery.near=nil
+    elseif old and (r.Position-old.position).Magnitude>6 then
+        safeRecovery.near=nil
+    end
+    local c=coinTarget
+    if usableCoin(c,true) and (r.Position-c.part.Position).Magnitude<=4 then
+        safeRecovery.near={coin=c,position=c.part.Position}
+    end
+end
+local function trySafeRecovery(count)
+    if not safeRecoveryAllowed() or count<=0 then safeRecovery.since=nil; return false end
+    local now=os.clock()
+    if not safeRecovery.since then safeRecovery.since=now; return false end
+    if now-safeRecovery.since<10 then return false end
+    -- A failed Safe route can be temporarily ignored. Recovery considers all
+    -- currently present pickups so the closest one is not accidentally excluded.
+    local coin=nearestCoin(true)
+    local r=root(lp); local c=character(lp)
+    if not coin or not r or not c or not safeRecoveryAllowed() or not usableCoin(coin,true) then return false end
+    farmEpoch=farmEpoch+1
+    stopWalk(); farmWalking=false
+    ignored[coin.entry]=nil
+    coinTarget=coin
+    -- Align the avatar above the supporting surface rather than embedding its
+    -- feet in the floor. If there is no surface, use the actual coin position.
+    local destination=coin.part.Position
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances={c,coin.container}
+    pcall(function() params.RespectCanCollide=true end)
+    local floor=workspace:Raycast(destination+Vector3.new(0,2,0),Vector3.new(0,-12,0),params)
+    if floor then
+        local h=humanoid(lp)
+        local offset=3
+        if h and h.RigType==Enum.HumanoidRigType.R15 then offset=math.max(1,h.HipHeight+r.Size.Y*.5) end
+        destination=Vector3.new(destination.X,math.max(destination.Y,floor.Position.Y+offset),destination.Z)
+    end
+    local delta=destination-r.Position
+    c:PivotTo(c:GetPivot()+delta)
+    r.AssemblyLinearVelocity=Vector3.zero; r.AssemblyAngularVelocity=Vector3.zero
+    safeRecovery.since=now; safeRecovery.near={coin=coin,position=coin.part.Position}
+    farmStatus.Text="Safe • TP de secours (10 s)"
+    return true
+end
+local function stopFarmTravel()
+    if coinTarget or farmWalking then stopWalk() end
+    coinTarget=nil; farmWalking=false
+    restoreRiskPhysics()
+    if not noclip then restoreCollisions() end
+end
+local function farmAllowed(epoch)
+    return alive and farmOn and moveMode=="Farm" and farmEpoch==epoch and valid(lp)
+end
+local function updateBag()
+    local n,verified=readCounter()
+    countCandidate=n
+    safeRecovery.hudKnown=n~=nil and verified==true
+    if safeRecovery.hudKnown then
+        if safeRecovery.lastCount==nil or n~=safeRecovery.lastCount then resetPickupTimer() end
+        safeRecovery.lastCount=n
+    end
+    -- Only a verified coin HUD can stop collection or trigger a reset.
+    bagFull=n~=nil and n>=capacity and verified==true
+    if n==nil or not verified then
+        bagStatus.Text="Sac : ? / "..capacity.." • reset bloqué"
+        fullSince=nil
+        return "missing"
+    end
+    bagStatus.Text="Sac : "..n.." / "..capacity
+    if bagFull then
+        if not fullSince then fullSince=os.clock() end
+        if not fullLatched and resetOnFull and os.clock()-fullSince>=1 then
+            fullLatched=true
+            local h=humanoid(lp)
+            if h and h.Health>0 then
+                farmStatus.Text="Sac plein confirmé • reset demandé"
+                if farmMode=="Safe" then stopFarmTravel() else coinTarget=nil end
+                h.Health=0
+            end
+        end
+        return "full"
+    else
+        fullSince=nil; fullLatched=false; return "collect"
+    end
+end
+local function targetAllowed(coin,epoch)
+    return farmAllowed(epoch) and canCollect() and sameCoin(coin,coinTarget) and usableCoin(coin)
+end
+local function flatDistance(a,b)
+    local x,z=a.X-b.X,a.Z-b.Z
+    return math.sqrt(x*x+z*z)
+end
+local function nearWaypoint(pos,destination,radius,footOffset)
+    -- Pathfinding waypoints are on the walking surface, not at root height.
+    -- Do not count a landing above the avatar as reached before the jump.
+    local vertical=math.abs(pos.Y-(footOffset or 0)-destination.Y)
+    return flatDistance(pos,destination)<=radius and vertical<=(footOffset and 1.65 or 3.5)
+end
+local function walkingRayParams(coin)
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances={character(lp),coin.container}
+    pcall(function() params.RespectCanCollide=true end)
+    return params
+end
+local function getFootOffset(coin,h,r)
+    local fallback=3
+    if h.RigType==Enum.HumanoidRigType.R15 and r.Size then
+        fallback=math.max(1,h.HipHeight+r.Size.Y*.5)
+    end
+    if h.FloorMaterial~=Enum.Material.Air then
+        local hit=workspace:Raycast(r.Position,Vector3.new(0,-8,0),walkingRayParams(coin))
+        if hit then
+            local offset=r.Position.Y-hit.Position.Y
+            if offset>=.75 and offset<=7 then return offset end
+        end
+    end
+    return fallback
+end
+local function lowObstacleAhead(coin,r,destination)
+    local delta=Vector3.new(destination.X-r.Position.X,0,destination.Z-r.Position.Z)
+    if delta.Magnitude<.15 then return false end
+    local direction=delta.Unit*math.min(3.5,delta.Magnitude+.6)
+    local params=walkingRayParams(coin)
+    local low=workspace:Raycast(r.Position+Vector3.new(0,-2,0),direction,params)
+    local middle=workspace:Raycast(r.Position+Vector3.new(0,-.7,0),direction,params)
+    if not low and not middle then return false end
+    local upper=workspace:Raycast(r.Position+Vector3.new(0,1.6,0),direction,params)
+    return upper==nil
+end
+local function requestFarmJump(h)
+    local now=os.clock()
+    if now-lastFarmJump<.55 or h.FloorMaterial==Enum.Material.Air then return false end
+    local allowed=true
+    pcall(function() allowed=h:GetStateEnabled(Enum.HumanoidStateType.Jumping) end)
+    if not allowed then return false end
+    lastFarmJump=now
+    h.Jump=true
+    pcall(function() h:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    return true
+end
+local function walkWaypoint(coin,epoch,h,r,destination,blocked,radius,jumpWaypoint,footOffset)
+    radius=radius or 1.25
+    if not targetAllowed(coin,epoch) then return "cancelled" end
+    local jumpGrace=0
+    local nextObstacleCheck=0
+    local function tryJump(now)
+        if now<nextObstacleCheck then return end
+        nextObstacleCheck=now+.12
+        if (jumpWaypoint and flatDistance(r.Position,destination)<=3.2) or lowObstacleAhead(coin,r,destination) then
+            if requestFarmJump(h) then jumpGrace=now+.95 end
+        end
+    end
+    tryJump(os.clock())
+    if blocked() and os.clock()>jumpGrace then return "blocked" end
+    if nearWaypoint(r.Position,destination,radius,footOffset) then
+        if jumpWaypoint then requestFarmJump(h) end
+        return "reached"
+    end
+    h:MoveTo(destination); farmWalking=true
+    local started=os.clock()
+    local lastProgress=started
+    local best=flatDistance(r.Position,destination)
+    local lastPosition=r.Position
+    local timeout=math.max(2.5,math.min(8,best/math.max(h.WalkSpeed,1)*2+1.5))
+    while targetAllowed(coin,epoch) do
+        local now=os.clock()
+        tryJump(now)
+        if blocked() and now>jumpGrace then return "blocked" end
+        local pos=r.Position
+        if nearWaypoint(pos,destination,radius,footOffset) then
+            if jumpWaypoint then requestFarmJump(h) end
+            return "reached"
+        end
+        local remaining=flatDistance(pos,destination)
+        if remaining<best-.25 or (pos-lastPosition).Magnitude>.4 then
+            best=math.min(best,remaining); lastProgress=now; lastPosition=pos
+        end
+        if (now-lastProgress>.85 and now>jumpGrace) or now-started>timeout then return "blocked" end
+        task.wait(.06)
+    end
+    return "cancelled"
+end
+local function getFloorTarget(coin)
+    local pos=coin.part.Position
+    local params=walkingRayParams(coin)
+    local hit=workspace:Raycast(pos+Vector3.new(0,2,0),Vector3.new(0,-12,0),params)
+    return hit and hit.Position or pos
+end
+local function waitForPickup(coin,epoch,seconds)
+    local deadline=os.clock()+seconds
+    -- Return immediately if the coin disappears; no fixed delay after collection.
+    while targetAllowed(coin,epoch) and os.clock()<deadline do task.wait() end
+end
+local function followPath(coin,epoch,h,r,destination)
+    local footOffset=getFootOffset(coin,h,r)
+    local path=Pathfinding:CreatePath({AgentRadius=2,AgentHeight=5,AgentCanJump=true,WaypointSpacing=3})
+    local ok=pcall(function() path:ComputeAsync(r.Position,destination) end)
+    if not targetAllowed(coin,epoch) then return "cancelled" end
+    if not ok or path.Status~=Enum.PathStatus.Success then return "blocked" end
+    local index=1
+    local obstructed=false
+    local connection=path.Blocked:Connect(function(blockedIndex)
+        if blockedIndex>=index then obstructed=true end
+    end)
+    local success,result=pcall(function()
+        for i,wp in ipairs(path:GetWaypoints()) do
+            index=i
+            if not targetAllowed(coin,epoch) then return "cancelled" end
+            local outcome=walkWaypoint(coin,epoch,h,r,wp.Position,function() return obstructed end,nil,wp.Action==Enum.PathWaypointAction.Jump,footOffset)
+            if outcome~="reached" then return outcome end
+        end
+        return "reached"
+    end)
+    connection:Disconnect()
+    if not success then error(result) end
+    return result
+end
+local function finalApproachClear(coin,r)
+    local direction=Vector3.new(coin.part.Position.X-r.Position.X,0,coin.part.Position.Z-r.Position.Z)
+    if direction.Magnitude>5 or math.abs(coin.part.Position.Y-r.Position.Y)>5 then return false end
+    if direction.Magnitude<.1 then return true end
+    local params=RaycastParams.new()
+    params.FilterType=Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances={character(lp),coin.container}
+    pcall(function() params.RespectCanCollide=true end)
+    -- Check a short final walk at torso and lower-body heights.
+    for _,offset in ipairs({0,-1.5}) do
+        if workspace:Raycast(r.Position+Vector3.new(0,offset,0),direction,params) then
+            return lowObstacleAhead(coin,r,coin.part.Position)
+        end
+    end
+    return true
+end
+local function safeCollect(coin,epoch)
+    local h=humanoid(lp); local r=root(lp)
+    if not h or not r or not targetAllowed(coin,epoch) then return end
+    local pickupPosition=coin.part.Position
+    local outcome="blocked"
+    for attempt=1,3 do
+        if not targetAllowed(coin,epoch) then break end
+        -- Neighboring coins can be chained without waiting for path computation.
+        if finalApproachClear(coin,r) then
+            outcome=walkWaypoint(coin,epoch,h,r,coin.part.Position,function() return not finalApproachClear(coin,r) end,.5)
+            if outcome=="reached" then waitForPickup(coin,epoch,.18) end
+            if not targetAllowed(coin,epoch) then break end
+        end
+        local destination=getFloorTarget(coin)
+        outcome=followPath(coin,epoch,h,r,destination)
+        if not targetAllowed(coin,epoch) or outcome=="cancelled" then break end
+        if outcome=="reached" and finalApproachClear(coin,r) then
+            outcome=walkWaypoint(coin,epoch,h,r,coin.part.Position,function() return not finalApproachClear(coin,r) end,.5)
+            if outcome=="reached" then waitForPickup(coin,epoch,.18) end
+            if not targetAllowed(coin,epoch) then break end
+        end
+        if outcome=="blocked" then
+            -- Stop pushing against an obstacle, only when genuinely blocked.
+            stopWalk(); farmWalking=false
+        end
+        if attempt<3 and targetAllowed(coin,epoch) then
+            farmStatus.Text="Safe • obstacle ou pièce inaccessible, nouveau chemin"
+        end
+    end
+    if safeRecoveryAllowed() and not safeRecovery.hudKnown and not usableCoin(coin,true)
+        and (r.Position-pickupPosition).Magnitude<=5 then resetPickupTimer() end
+    if targetAllowed(coin,epoch) then
+        ignored[coin.entry]=os.clock()+(outcome=="blocked" and 5 or 2)
+    end
+    -- No stopWalk here: the next pickup takes over the current walking command.
+end
+-- Build a complete pickup snapshot outside the movement callback.
+-- The flight controller never traverses Workspace or waits for a new scan.
+local function rebuildRiskCache()
+    local now=os.clock()
+    for entry,untilTime in pairs(ignored) do
+        if untilTime<=now or not entry.Parent then ignored[entry]=nil end
+    end
+    scanContainers()
+    local items={}
+    local containers=0
+    for _,container in ipairs(coinContainers) do
+        if container:IsDescendantOf(workspace) then
+            containers=containers+1
+            for _,entry in ipairs(container:GetChildren()) do
+                local part=coinPart(entry)
+                if part then table.insert(items,{entry=entry,part=part,container=container}) end
+            end
+        end
+    end
+    riskCache.items=items; riskCache.epoch=farmEpoch; riskCache.count=#items; riskCache.containers=containers
+    coinStatus.Text="Pièces détectées : "..#items.."  •  CoinContainer : "..containers
+end
+local function bestRiskCoin(position)
+    if riskCache.epoch~=farmEpoch then return nil end
+    local best,minDistance=nil,math.huge
+    for _,coin in ipairs(riskCache.items) do
+        if usableCoin(coin) then
+            local d=(coin.part.Position-position).Magnitude
+            if d<minDistance then best=coin; minDistance=d end
+        end
+    end
+    return best,minDistance
+end
+local function riskFrame(dt)
+    if not alive or not farmOn or moveMode~="Farm" or farmMode~="Risk" or not valid(lp) then return end
+    local r=root(lp)
+    if not r then return end
+    if riskPhysics and riskPhysics.r~=r then restoreRiskPhysics() end
+    if riskPhysics and riskPhysics.container and not riskPhysics.container:IsDescendantOf(workspace) then
+        riskPhysics.pose=r.CFrame; riskPhysics.container=nil
+    end
+    local position=riskPhysics and riskPhysics.pose.Position or r.Position
+    local coin
+    if canCollect() then
+        -- Re-select from cached live objects every frame, from the controlled
+        -- position rather than a position displaced by the physics engine.
+        local d
+        coin,d=bestRiskCoin(position)
+        -- Advance to the next pickup on this same frame with no wait or rescan.
+        while coin and d<=.22 do
+            ignored[coin.entry]=os.clock()+1.5
+            coin,d=bestRiskCoin(position)
+        end
+    end
+    coinTarget=coin
+    if not coin and not riskPhysics then
+        if canCollect() then farmStatus.Text="Risk • attente de la prochaine pièce" end
+        return
+    end
+    if not riskPhysics then enableRiskPhysics() end
+    if not riskPhysics then return end
+    if coin then
+        -- Absolute planned trajectory: only a bounded segment toward the live
+        -- coin position, without lift, arc, detour or physics-derived displacement.
+        local delta=coin.part.Position-riskPhysics.pose.Position
+        local d=delta.Magnitude
+        local step=math.min(d,RISK_SPEED*math.min(math.max(dt,0),.1))
+        if step>0 then riskPhysics.pose=riskPhysics.pose+delta.Unit*step end
+        riskPhysics.container=coin.container
+        local message="Risk • cible : "..coin.entry.Name
+        if farmStatus.Text~=message then farmStatus.Text=message end
+    elseif canCollect() then
+        farmStatus.Text="Risk • attente de la prochaine pièce"
+    end
+    -- No target: hold the exact commanded XYZ, not a drifted root position.
+    syncRiskPose()
+end
+-- Farm HUD polling runs independently; an unrecognized counter never authorizes reset.
+task.spawn(function()
+    while alive do
+        if farmOn then
+            local ok,status=pcall(updateBag)
+            if not ok then
+                countCandidate=nil; bagFull=false; fullSince=nil; safeRecovery.hudKnown=false
+                bagStatus.Text="Sac : ? / "..capacity.." • reset bloqué"
+            elseif status=="full" then
+                safeRecovery.since=nil; safeRecovery.near=nil
+                if farmMode=="Safe" then stopFarmTravel() else coinTarget=nil end
+                if not (fullLatched and resetOnFull) then farmStatus.Text="Sac plein • attente de la prochaine manche" end
+            end
+        end
+        task.wait(.35)
+    end
+end)
+task.spawn(function()
+    while alive do
+        if farmOn and moveMode=="Farm" and farmMode=="Risk" and canCollect() and valid(lp) then
+            local ok,err=pcall(rebuildRiskCache)
+            if not ok then warn("[MM2 V6.1 Bot Cache] "..tostring(err)) end
+        else
+            riskCache.items={}; riskCache.epoch=-1
+        end
+        task.wait(.10)
+    end
+end)
+task.spawn(function()
+    while alive do
+        if farmOn and farmMode=="Safe" and canCollect() and valid(lp) then
+            local ok,err=pcall(function()
+                observeSafePickup()
+                local _,count=refreshCoinTarget()
+                trySafeRecovery(count)
+            end)
+            if not ok then warn("[MM2 V6.1 Bot Scan] "..tostring(err)) end
+        else
+            safeRecovery.since=nil; safeRecovery.near=nil
+        end
+        task.wait(.15)
+    end
+end)
+task.spawn(function()
+    while alive do
+        local nextDelay=.25
+        if farmOn and farmMode=="Safe" and canCollect() and valid(lp) then
+            for entry,untilTime in pairs(ignored) do if untilTime<os.clock() or not entry.Parent then ignored[entry]=nil end end
+            local epoch=farmEpoch
+            local ok,err=pcall(function()
+                local coin,count,containers=refreshCoinTarget()
+                if coin then
+                    farmStatus.Text="Safe • cible : "..coin.entry.Name
+                    safeCollect(coin,epoch)
+                    nextDelay=0
+                else
+                    if count>0 then farmStatus.Text="Pièces détectées • nouvelle tentative…"
+                    elseif containers==0 then farmStatus.Text="En attente d'une carte avec CoinContainer"
+                    else farmStatus.Text="Aucune pièce actuellement • attente" end
+                    stopFarmTravel()
+                end
+            end)
+            if not ok and farmEpoch==epoch and farmOn and farmMode=="Safe" then
+                stopFarmTravel()
+                farmStatus.Text="Erreur farming • "..tostring(err)
+                warn("[MM2 V6.1 Bot Farming] "..tostring(err))
+            end
+        elseif farmOn and not valid(lp) then
+            farmStatus.Text="En attente du personnage…"
+        end
+        task.wait(nextDelay)
+    end
+end)
+
+-- SETTINGS
+local hotkey=Enum.KeyCode.LeftControl
+local binding=false; local keyButton
+local function keyText() return hotkey==Enum.KeyCode.LeftControl and "Ctrl" or hotkey.Name end
+local function paintKey()
+    headerHint.Text=keyText().."  •  Afficher / masquer"
+    if keyButton then keyButton.Text=binding and "TOUCHE ?" or keyText() end
+end
+keyButton=action(settings,"Touche du menu","Cliquer puis appuyer sur une touche (Échap annule)",function() binding=true; paintKey() end,"Ctrl")
+action(settings,"Réinitialiser la touche","Revenir au raccourci Ctrl",function() binding=false; hotkey=Enum.KeyCode.LeftControl; paintKey() end,"RESET")
+slider(settings,"Visibilité du menu",25,100,100,"%",function(v) main.GroupTransparency=1-v/100 end)
+slider(settings,"Taille du menu",70,100,100,"%",function(v) menuScale=v/100; fit() end)
+choice(settings,"Couleur du menu",{{"Blue","Bleu"},{"Purple","Violet"}},"Blue",function(v)
+    local oldAccent=C.accent
+    C.accent=v=="Purple" and Color3.fromRGB(155,103,248) or Color3.fromRGB(89,125,255)
+    for _,obj in ipairs(main:GetDescendants()) do
+        if obj:IsA("GuiObject") and obj.BackgroundColor3==oldAccent then obj.BackgroundColor3=C.accent end
+        if obj:IsA("ScrollingFrame") and obj.ScrollBarImageColor3==oldAccent then obj.ScrollBarImageColor3=C.accent end
+        if obj:IsA("UIStroke") and obj.Color==oldAccent then obj.Color=C.accent end
+    end
+end)
+action(settings,"Masquer le menu","Garder les options actives",function() main.Visible=false end,"MASQUER")
+local unload
+action(settings,"Fermer complètement","Arrêter les options et retirer le menu",function() if unload then unload() end end,"FERMER",C.red)
+
+-- Menu drag and configurable key.
+local dragging=false; local dragTouch=nil; local dragStart=nil; local dragPos=nil
+top.InputBegan:Connect(function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+        dragging=true; dragTouch=i.UserInputType==Enum.UserInputType.Touch and i or nil; dragStart=i.Position; dragPos=main.Position
+    end
+end)
+connect(UIS.InputChanged,function(i)
+    if dragging and (i.UserInputType==Enum.UserInputType.MouseMovement or i==dragTouch) then
+        local d=i.Position-dragStart; main.Position=UDim2.new(dragPos.X.Scale,dragPos.X.Offset+d.X,dragPos.Y.Scale,dragPos.Y.Offset+d.Y)
+    end
+end)
+connect(UIS.InputEnded,function(i)
+    if i.UserInputType==Enum.UserInputType.MouseButton1 or i==dragTouch then dragging=false; dragTouch=nil end
+end)
+connect(UIS.InputBegan,function(i,processed)
+    if i.UserInputType~=Enum.UserInputType.Keyboard then return end
+    if binding then
+        if i.KeyCode==Enum.KeyCode.Escape then binding=false
+        elseif i.KeyCode~=Enum.KeyCode.Unknown then hotkey=i.KeyCode; binding=false end
+        paintKey(); return
+    end
+    if UIS:GetFocusedTextBox() then return end
+    if i.KeyCode==hotkey or (hotkey==Enum.KeyCode.LeftControl and i.KeyCode==Enum.KeyCode.RightControl) then
+        if not processed then main.Visible=not main.Visible end
+        return
+    end
+    -- E remains usable if another in-game action has consumed the key.
+    -- The Role switch and focused-text guard still apply.
+    if i.KeyCode==Enum.KeyCode.E then roleRuntime.keyPressed() end
+end)
+hide.Activated:Connect(function() main.Visible=false end)
+paintKey()
+
+-- Player lifecycle, mode updates and cleanup.
+connect(Players.PlayerAdded,function() refreshPlayers() end)
+connect(Players.PlayerRemoving,function(p)
+    clearMark(marks[p]); marks[p]=nil
+    if selected==p then
+        if moveMode=="Follow" or moveMode=="Orbit" or moveMode=="Sit" then stopMovement() end
+        stopSpectate(); selected=nil; refreshSelectedHighlight(); playerStatus.Text="Le joueur a quitté le serveur"
+    end
+    refreshPlayers(p)
+end)
+connect(lp.CharacterAdded,function(c)
+    roleRuntime.reset(); gunRuntime.reset()
+    restoreRiskPhysics(); restoreCollisions(); restoreSeat(); restoreRun(); restoreJump()
+    if moveMode=="Follow" or moveMode=="Orbit" or moveMode=="Sit" then stopMovement() end
+    stopSpectate()
+    farmEpoch=farmEpoch+1; coinTarget=nil; farmWalking=false; lastFarmJump=-math.huge; countCandidate=nil; bagFull=false; fullSince=nil; table.clear(ignored); table.clear(coinContainers); nextContainerScan=0; riskCache.items={}; riskCache.epoch=-1; clearSafeRecovery()
+    task.defer(function()
+        local h=c:WaitForChild("Humanoid",8)
+        if not alive or not h or lp.Character~=c then return end
+        updateRun(); applyJump()
+    end)
+end)
+roleRuntime.bind()
+local lastFollow=0
+connect(RunService.Stepped,function()
+    if not alive then return end
+    if farmOn and moveMode=="Farm" and farmMode=="Risk" and (coinTarget or riskPhysics) and valid(lp) then
+        enableRiskPhysics()
+        syncRiskPose()
+    else
+        restoreRiskPhysics()
+        if noclip then applyCollisions()
+        elseif next(collisions) then restoreCollisions() end
+    end
+end)
+connect(RunService.Heartbeat,function(dt)
+    if not alive then return end
+    local gunOk,gunErr=pcall(gunRuntime.update,false)
+    if not gunOk then warn("[MM2 V6.1 Bot Auto Gun] "..tostring(gunErr)) end
+    if farmOn and moveMode=="Farm" and farmMode=="Risk" then
+        local ok,err=pcall(riskFrame,dt)
+        if not ok then farmStatus.Text="Erreur Risk • "..tostring(err); warn("[MM2 V6.1 Bot Risk] "..tostring(err)); stopMovement() end
+    elseif moveMode=="Follow" or moveMode=="Orbit" or moveMode=="Sit" then
+        if not valid(lp) or not valid(selected) then stopMovement(); playerStatus.Text="Joueur indisponible"; return end
+        local r=root(lp); local target=root(selected); local h=humanoid(lp)
+        if moveMode=="Follow" then
+            if os.clock()-lastFollow>.22 then lastFollow=os.clock(); h:MoveTo(target.Position-target.CFrame.LookVector*4) end
+        elseif moveMode=="Orbit" then
+            local a=os.clock()*1.7; local pos=target.Position+Vector3.new(math.cos(a)*5,1,math.sin(a)*5)
+            r.CFrame=CFrame.lookAt(pos,Vector3.new(target.Position.X,pos.Y,target.Position.Z)); r.AssemblyLinearVelocity=Vector3.zero
+        elseif moveMode=="Sit" then
+            local char=character(selected); local head=char and char:FindFirstChild("Head")
+            if head then
+                if seatHum~=h then restoreSeat(); seatHum=h; previousSit=h.Sit end
+                h.Sit=true; r.CFrame=head.CFrame*CFrame.new(0,head.Size.Y*.5+1.4,0); r.AssemblyLinearVelocity=Vector3.zero
+            end
+        end
+    end
+end)
+task.spawn(function()
+    while alive do
+        fit()
+        if esp then updateEsp() end
+        if marked then refreshSelectedHighlight() end
+        if spectating then
+            if valid(selected) then local cam=workspace.CurrentCamera; if cam then cam.CameraSubject=humanoid(selected) end else stopSpectate() end
+        end
+        updateRun()
+        task.wait(.35)
+    end
+end)
+-- CHAT CONTROL • no HTTP, no extra process. All messages are normal game chat.
+local fleetRuntime=(function()
+local fleetRuntime={}
+do
+    local isAdmin=FLEET_ADMIN
+    local page=isAdmin and controlPage or settings
+    local connected=false
+    local generation="chat-"..tostring(os.clock())
+    local armSet
+    local statusLabel
+    local statusText="V6.1 • Chat en attente"
+    local function status(s)
+        statusText=s
+        if statusLabel and statusLabel.Text~=s then statusLabel.Text=s end
+    end
+    local function trim(s) return (tostring(s or ""):gsub("^%s+",""):gsub("%s+$","")) end
+    local function findPlayer(name)
+        local lower=trim(name):gsub("^@",""):lower()
+        if lower=="" then return nil end
+        for _,pl in ipairs(Players:GetPlayers()) do
+            if pl~=lp and pl.Name:lower()==lower then return pl end
+        end
+        return nil
+    end
+    local chatService
+    pcall(function() chatService=game:GetService("TextChatService") end)
+    local function whisperBetween(channel,a,b)
+        if not channel or not a or not b then return false end
+        -- Roblox default whisper channel has the two numeric UserIds in its name.
+        local x,y=tostring(channel.Name):match("^RBXWhisper:(%d+)_(%d+)$")
+        x,y=tonumber(x),tonumber(y)
+        return x~=nil and ((x==a and y==b) or (x==b and y==a))
+    end
+    local function textField(parent,title,placeholder)
+        local f=card(parent,73)
+        label(f,title,UDim2.fromOffset(13,5),UDim2.new(1,-26,0,20),13,C.text,true)
+        local input=Instance.new("TextBox")
+        input.Size=UDim2.new(1,-26,0,32); input.Position=UDim2.fromOffset(13,32)
+        input.BackgroundColor3=C.panel2; input.BorderSizePixel=0; input.Text=""
+        input.PlaceholderText=placeholder; input.TextColor3=C.text; input.PlaceholderColor3=C.muted
+        input.TextSize=12; input.Font=Enum.Font.Gotham; input.ClearTextOnFocus=false
+        input.TextXAlignment=Enum.TextXAlignment.Left; input.Parent=f; round(input,7)
+        local pad=Instance.new("UIPadding"); pad.PaddingLeft=UDim.new(0,8); pad.PaddingRight=UDim.new(0,8); pad.Parent=input
+        return input
+    end
+    local titleCard=card(page,37)
+    label(titleCard,isAdmin and "COMMANDES CHAT • ADMIN" or "COMMANDES CHAT • BOT V6.1",UDim2.fromOffset(13,0),UDim2.new(1,-26,1,0),13,C.accent,true)
+    statusLabel=statusCard(page,statusText)
+    local function resetLocal() end
+    -- Exact Roblox account usernames, never display names or sender text.
+    local allowedAdmins={v4x5g=true,bplacrosse48=true,oejecheat=true}
+    -- Explicit session-only control. No predefined bot usernames, no saved
+    -- permission, and no automatic arming when launching the script.
+    local departedAdmins={}
+    local readyTokens={}
+    statusCard(page,"Admins : v4x5g, Bplacrosse48, oejecheat")
+    local lastChatLabel=statusCard(page,"Chat reçu : aucun message d’un Admin")
+    local armed=false
+    local hideHud=true
+    local hideChat=false
+    local chatSettings={}
+    local legacyChat=nil
+    local lastMessageAt=-math.huge
+    local seenMessages={}
+    local messageIds={}
+    local busyCommand=false
+    local ack,resultText,diagnostic="","",""
+    local fullDiagnostic=""
+    local lastManualScan=-math.huge
+    local tradeSession=""
+    local adminName,adminUid=nil,nil
+    local requestedAt=0
+    local requestDetail=""
+    local openSeen=false
+    local missingSince=nil
+    local expected={}
+    local inventory,offer={},{}
+    local masked=nil
+    local currentRoot=nil
+    local lastCommand=""
+    local statusBot="Trade non autorisé"
+    local botStatus=statusCard(page,statusBot)
+    local function botState(s)
+        statusBot=s
+        if botStatus.Text~=s then botStatus.Text=s end
+    end
+    local function normalized(s) return trim(s):lower():gsub("[^%w]","") end
+    local function exact(s,name) return trim(tostring(s or "")):lower():gsub("^@","")==name:lower() end
+    local function isGameGui(obj)
+        return obj and obj:IsDescendantOf(pg) and not obj:IsDescendantOf(gui)
+    end
+    local function visible(obj)
+        if not isGameGui(obj) then return false end
+        local n=obj
+        while n and n~=pg do
+            if n:IsA("GuiObject") and not n.Visible then return false end
+            if n:IsA("ScreenGui") and not n.Enabled then return false end
+            n=n.Parent
+        end
+        return n==pg
+    end
+    local function textOf(obj)
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then return trim(obj.Text) end
+        return ""
+    end
+    local function textMatch(txt,name)
+        if exact(txt,name) then return true end
+        local raw=trim(txt):lower()
+        local low=name:lower()
+        local wrapped=raw:match("^%((.-)%)$")
+        if wrapped and exact(wrapped,name) then return true end
+        local offerName=raw:match("^their offer%s*%((.-)%)$") or raw:match("^leur offre%s*%((.-)%)$")
+        if offerName and exact(offerName,name) then return true end
+        for _,prefix in ipairs({"trading with ","trade with ","trade avec ","échange avec ","exchange with ","player: ","joueur : "}) do
+            if raw==prefix..low or raw==prefix.."@"..low then return true end
+        end
+        return false
+    end
+    local function partnerIn(container,name)
+        if not container or not name then return false end
+        if textMatch(textOf(container),name) then return true end
+        for _,obj in ipairs(container:GetDescendants()) do
+            if visible(obj) and textMatch(textOf(obj),name) then return true end
+        end
+        return false
+    end
+    local function authorizedPlayer(senderId)
+        if type(senderId)~="number" then return nil end
+        for _,pl in ipairs(Players:GetPlayers()) do
+            if pl~=lp and not departedAdmins[pl] and pl.UserId==senderId and allowedAdmins[pl.Name:lower()] then
+                return pl
+            end
+        end
+        return nil
+    end
+    local function adminPlayer()
+        if not adminName or not adminUid then return nil end
+        local pl=authorizedPlayer(adminUid)
+        return pl and pl.Name:lower()==adminName:lower() and pl or nil
+    end
+    local function adminsOnline()
+        local names={}
+        for _,pl in ipairs(Players:GetPlayers()) do
+            if pl~=lp and not departedAdmins[pl] and allowedAdmins[pl.Name:lower()] then names[#names+1]=pl.Name end
+        end
+        table.sort(names)
+        return names
+    end
+    -- Names are accepted only if they cannot identify a different player in
+    -- this server. A duplicated display name is not proof of trade identity.
+    local function verifiedLabels(pl)
+        local labels={}
+        local seen={}
+        if not pl then return labels end
+        local function candidate(name)
+            if type(name)~="string" or name=="" then return end
+            local low=name:lower()
+            for _,other in ipairs(Players:GetPlayers()) do
+                if other~=pl and (other.Name:lower()==low or (type(other.DisplayName)=="string" and other.DisplayName:lower()==low)) then return end
+            end
+            if not seen[low] then seen[low]=true; labels[#labels+1]=name end
+        end
+        candidate(pl.Name); candidate(pl.DisplayName)
+        return labels
+    end
+    local function labelMatchesPlayer(obj,pl)
+        for _,name in ipairs(verifiedLabels(pl)) do
+            if textMatch(textOf(obj),name) then return true end
+        end
+        return false
+    end
+    local function verifiedPartnerIn(container,pl)
+        for _,name in ipairs(verifiedLabels(pl)) do if partnerIn(container,name) then return true end end
+        return false
+    end
+    local INV={inventory=true,inventoryframe=true,yourinventory=true,yourinventoryframe=true,myinventory=true,myinventoryframe=true,localinventory=true,availableitems=true,inventorycontainer=true,inventorylist=true,inventoryitems=true,tradeinventory=true,yourinventorycontainer=true,myinventorycontainer=true}
+    local OFFER={youroffer=true,yourofferframe=true,myoffer=true,myofferframe=true,localoffer=true,youritems=true,myitems=true,yourtrade=true,mytrade=true,yourtradeitems=true,mytradeitems=true,yourofferitems=true,myofferitems=true}
+    local WINDOW={trade=true,tradeframe=true,tradegui=true,trading=true,tradingframe=true,tradewindow=true,tradepanel=true,tradeinterface=true,tradecontainer=true}
+    local ACCEPT={accept=true,accepttrade=true,confirm=true,confirmtrade=true,ready=true,accepter=true,confirmer=true,acceptbutton=true,confirmbutton=true,accepttradebutton=true,confirmtradebutton=true,readybutton=true,confirmoffer=true}
+    local CANCEL={cancel=true,canceltrade=true,decline=true,deny=true,annuler=true,refuser=true,close=true,cancelbutton=true,declinebutton=true,canceltradebutton=true,closebutton=true}
+    local REQUEST={trade=true,requesttrade=true,traderequest=true,tradebutton=true,sendtrade=true,sendtraderequest=true,echanger=true,requesttradebutton=true,traderequestbutton=true}
+    local function buttonMatches(obj,names)
+        if not obj:IsA("GuiButton") or not visible(obj) then return false end
+        if names[normalized(obj.Name)] or names[normalized(textOf(obj))] then return true end
+        for _,child in ipairs(obj:GetChildren()) do
+            if child:IsA("TextLabel") and names[normalized(textOf(child))] then return true end
+        end
+        return false
+    end
+    local function buttonIn(scope,names)
+        if not scope then return nil,"Zone indisponible" end
+        local found={}
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if buttonMatches(obj,names) then found[#found+1]=obj end
+        end
+        if #found==1 then return found[1] end
+        return nil,#found==0 and "Bouton non trouvé" or "Plusieurs boutons : sélection ambiguë"
+    end
+    local function scopeIn(root,names)
+        local found={}
+        for _,obj in ipairs(root:GetDescendants()) do
+            if obj:IsA("GuiObject") and visible(obj) and names[normalized(obj.Name)] then found[#found+1]=obj end
+        end
+        -- Parent and child may both match; choose the innermost only if unique.
+        local innermost={}
+        for _,obj in ipairs(found) do
+            local nested=false
+            for _,other in ipairs(found) do if other~=obj and other:IsDescendantOf(obj) then nested=true; break end end
+            if not nested then innermost[#innermost+1]=obj end
+        end
+        return #innermost==1 and innermost[1] or nil
+    end
+    local function clickSignals(buttonObj)
+        local result={}
+        for _,name in ipairs({"MouseButton1Click","Activated","MouseButton1Down","MouseButton1Up"}) do
+            local ok,sig=pcall(function() return buttonObj[name] end)
+            if ok and sig then
+                local list=nil
+                if type(getconnections)=="function" then
+                    local introspected,connections=pcall(getconnections,sig)
+                    if introspected and type(connections)=="table" then
+                        list={}
+                        for _,conn in pairs(connections) do
+                            if conn.Enabled~=false then list[#list+1]=conn end
+                        end
+                    end
+                end
+                result[#result+1]={name=name,signal=sig,connections=list}
+            end
+        end
+        return result
+    end
+    local function wiredButton(buttonObj)
+        for _,action in ipairs(clickSignals(buttonObj)) do
+            if action.connections and #action.connections>0 then return true end
+        end
+        return false
+    end
+    local function click(buttonObj)
+        if not buttonObj or not visible(buttonObj) then return false,"Bouton indisponible" end
+        local actions=clickSignals(buttonObj)
+        local shortPath=buttonObj:GetFullName()
+        for _,action in ipairs(actions) do
+            if action.connections and #action.connections>0 then
+                local args={}
+                if action.name=="MouseButton1Down" or action.name=="MouseButton1Up" then
+                    local p,z=buttonObj.AbsolutePosition,buttonObj.AbsoluteSize
+                    args={p.X+z.X/2,p.Y+z.Y/2}
+                elseif action.name=="Activated" then
+                    args={nil,1,n=2}
+                end
+                local fired=false
+                if type(firesignal)=="function" then
+                    fired=pcall(firesignal,action.signal,table.unpack(args,1,args.n or #args))
+                else
+                    for _,conn in ipairs(action.connections) do
+                        pcall(function()
+                            if type(conn.Fire)=="function" then conn:Fire(table.unpack(args,1,args.n or #args)); fired=true
+                            elseif type(conn.Function)=="function" then conn.Function(table.unpack(args,1,args.n or #args)); fired=true end
+                        end)
+                    end
+                end
+                print("[MM2 Fleet] "..action.name.." : "..shortPath.." • "..tostring(fired))
+                -- Never dispatch a second event to the same button on one command.
+                return fired,fired and ("Clic demandé • "..action.name) or "Activation non disponible"
+            end
+        end
+        if type(firesignal)=="function" and actions[1] and actions[1].connections==nil then
+            local ok=pcall(firesignal,actions[1].signal)
+            print("[MM2 Fleet] Clic non vérifié : "..shortPath)
+            return ok,ok and "Clic demandé (non confirmé)" or "Signal indisponible"
+        end
+        print("[MM2 Fleet] Aucun gestionnaire de clic : "..shortPath)
+        return false,"Aucun gestionnaire de clic • "..buttonObj.Name
+    end
+    -- Exact paths supplied by the user from the live MM2 interface.
+    local function path(root,...)
+        local node=root
+        for i=1,select("#",...) do
+            if not node then return nil end
+            local key=select(i,...)
+            node=node:FindFirstChild(key)
+        end
+        return node
+    end
+    local function actualTradeParts()
+        local win=path(pg,"TradeGUI","Container")
+        local trade=path(win,"Trade")
+        local theirs=path(trade,"TheirOffer")
+        local actions=path(trade,"Actions")
+        if not win or not trade or not theirs then return nil end
+        return {win=win,trade=trade,theirs=theirs,partner=path(theirs,"Username"),
+            yours=path(trade,"YourOffer"),
+            inv=path(win,"Items","Main","Weapons","Items","Container","Current","Container"),
+            acceptFrame=path(actions,"Accept"),accept=path(actions,"Accept","ActionButton"),
+            decline=path(actions,"Decline","ActionButton")}
+    end
+    local function partsFor(win)
+        local parts=actualTradeParts()
+        return parts and parts.win==win and parts or nil
+    end
+    local function inventoryFor(win)
+        local parts=partsFor(win)
+        if parts then return parts.inv end
+        return scopeIn(win,INV)
+    end
+    local function offerFor(win)
+        local parts=partsFor(win)
+        if parts then return parts.yours end
+        return scopeIn(win,OFFER)
+    end
+    local function actionFor(win,kind)
+        local parts=partsFor(win)
+        if parts then
+            local btn
+            if kind=="accept" then btn=parts.accept else btn=parts.decline end
+            if btn and btn:IsA("GuiButton") and visible(btn) then return btn end
+            return nil,"Bouton "..kind.." MM2 indisponible"
+        end
+        return buttonIn(win,kind=="accept" and ACCEPT or CANCEL)
+    end
+    local function namedTradeWindow(obj)
+        local n=normalized(obj.Name)
+        return WINDOW[n] or (n:find("trade",1,true) and not n:find("request",1,true) and not n:find("button",1,true) and not n:find("list",1,true))
+    end
+    local function tradeWindowFor(pl)
+        if not pl or not allowedAdmins[pl.Name:lower()] then return nil end
+        local parts=actualTradeParts()
+        if parts and visible(parts.trade) then
+            -- TheirOffer.Username contains e.g. "(v4x5g)".
+            -- Hide the full Container so the inventory and the right panel
+            -- disappear together. Never adopt an unrelated trade.
+            if parts.partner and visible(parts.partner) and labelMatchesPlayer(parts.partner,pl) then return parts.win end
+            return nil
+        end
+        local candidates={}
+        for _,obj in ipairs(pg:GetDescendants()) do
+            if obj:IsA("GuiObject") and not obj:IsA("GuiButton") and visible(obj) and namedTradeWindow(obj) and verifiedPartnerIn(obj,pl) then
+                local areaFound,controlFound=false,false
+                for _,child in ipairs(obj:GetDescendants()) do
+                    if child:IsA("GuiObject") and visible(child) then
+                        local n=normalized(child.Name)
+                        if INV[n] or OFFER[n] then areaFound=true end
+                        if buttonMatches(child,ACCEPT) or buttonMatches(child,CANCEL) then controlFound=true end
+                    end
+                    if areaFound and controlFound then break end
+                end
+                if areaFound and controlFound then
+                    -- Reject windows that also appear to name another player in
+                    -- the transaction, except the bot's own player info.
+                    local conflicting=false
+                    for _,other in ipairs(Players:GetPlayers()) do
+                        if other~=pl and other~=lp and verifiedPartnerIn(obj,other) then conflicting=true;break end
+                    end
+                    if not conflicting then candidates[#candidates+1]=obj end
+                end
+            end
+        end
+        if #candidates==1 then return candidates[1] end
+        local inner={}
+        for _,obj in ipairs(candidates) do
+            local child=false
+            for _,other in ipairs(candidates) do if other~=obj and other:IsDescendantOf(obj) then child=true;break end end
+            if not child then inner[#inner+1]=obj end
+        end
+        return #inner==1 and inner[1] or nil
+    end
+    local function rootTrade()
+        if tradeSession=="" then return nil end
+        return tradeWindowFor(adminPlayer())
+    end
+    local MASK_POS=UDim2.fromOffset(-12000,-12000)
+    local function restoreHud()
+        if not masked then return end
+        local item=masked; masked=nil
+        for obj,props in pairs(item.saved) do
+            if obj.Parent then
+                for prop,entry in pairs(props) do
+                    pcall(function()
+                        if obj[prop]==entry.forced then obj[prop]=entry.original end
+                    end)
+                end
+            end
+        end
+    end
+    local function forceVisual(obj,prop,value)
+        if not masked or not obj.Parent then return end
+        pcall(function()
+            local current=obj[prop]
+            if current==nil then return end
+            local props=masked.saved[obj]
+            if not props then props={}; masked.saved[obj]=props end
+            local entry=props[prop]
+            if not entry then entry={original=current,forced=value};props[prop]=entry
+            elseif current~=entry.forced then entry.original=current end
+            if current~=value then obj[prop]=value end
+        end)
+    end
+    local function applyMask(win)
+        if not hideHud or not armed or not win or not visible(win) then restoreHud(); return end
+        if masked and masked.obj~=win then restoreHud() end
+        if not masked then
+            local parts=partsFor(win)
+            masked={obj=win,screen=parts and win.Parent or nil,saved={},lastScan=-math.huge}
+        end
+        -- Keep the game GUI enabled and its controls attached. Hide only the
+        -- verified trade's own visual tree, including sibling backdrop frames.
+        local roots=masked.screen and masked.screen:GetChildren() or {win}
+        local now=os.clock()
+        local scan=now-masked.lastScan>=.20
+        if scan then masked.lastScan=now end
+        for _,obj in ipairs(roots) do
+            if obj:IsA("GuiObject") then
+                forceVisual(obj,"Position",MASK_POS)
+                if obj:IsA("CanvasGroup") then forceVisual(obj,"GroupTransparency",1) end
+            end
+        end
+        if scan then
+            local visualRoot=masked.screen or win
+            local objects=visualRoot:GetDescendants()
+            objects[#objects+1]=win
+            for _,obj in ipairs(objects) do
+                if obj:IsA("GuiObject") then
+                    forceVisual(obj,"BackgroundTransparency",1)
+                    if obj:IsA("CanvasGroup") then forceVisual(obj,"GroupTransparency",1) end
+                    if obj:IsA("TextButton") or obj:IsA("TextLabel") or obj:IsA("TextBox") then
+                        forceVisual(obj,"TextTransparency",1)
+                        forceVisual(obj,"TextStrokeTransparency",1)
+                    end
+                    if obj:IsA("ImageButton") or obj:IsA("ImageLabel") then forceVisual(obj,"ImageTransparency",1) end
+                    if obj:IsA("ScrollingFrame") then forceVisual(obj,"ScrollBarImageTransparency",1) end
+                elseif obj:IsA("UIStroke") then forceVisual(obj,"Transparency",1) end
+            end
+        end
+    end
+    local function maskApplied()
+        if not masked or not masked.obj or not masked.obj.Parent then return false end
+        local obj=masked.obj
+        if obj:IsA("CanvasGroup") and obj.GroupTransparency>=.99 then return true end
+        local pos=obj.Position
+        return pos==MASK_POS or (obj.AbsolutePosition and (obj.AbsolutePosition.X < -1000 or obj.AbsolutePosition.Y < -1000)) or false
+    end
+    local function clearTrade(reason)
+        restoreHud(); tradeSession=""; expected={}; inventory={}; offer={}; currentRoot=nil; openSeen=false; requestedAt=0; missingSince=nil; requestDetail=""
+        if reason then botState(reason) end
+    end
+    local function ownsOnlyRow(row,admin)
+        for _,pl in ipairs(Players:GetPlayers()) do
+            if pl~=lp and pl~=admin then
+                if partnerIn(row,pl.Name) or (type(pl.DisplayName)=="string" and partnerIn(row,pl.DisplayName)) then return false end
+            end
+        end
+        return true
+    end
+    local function centerIn(buttonObj,labelObj)
+        local p,size,q,qs=buttonObj.AbsolutePosition,buttonObj.AbsoluteSize,labelObj.AbsolutePosition,labelObj.AbsoluteSize
+        if not p or not size or not q or not qs then return false end
+        local x,y=q.X+qs.X/2,q.Y+qs.Y/2
+        return x>=p.X and x<=p.X+size.X and y>=p.Y and y<=p.Y+size.Y
+    end
+    local function uniqueClickIn(container,labelObj,preferredNames,preferWired)
+        if not preferWired and container:IsA("GuiButton") and visible(container) then return container end
+        local choices,preferred,overlap,wired={},{},{},{}
+        local candidates=container:GetDescendants()
+        if container:IsA("GuiButton") then candidates[#candidates+1]=container end
+        for _,obj in ipairs(candidates) do
+            if obj:IsA("GuiButton") and visible(obj) then
+                choices[#choices+1]=obj
+                if preferWired and wiredButton(obj) then wired[#wired+1]=obj end
+                if preferredNames and preferredNames[normalized(obj.Name)] then preferred[#preferred+1]=obj end
+                if labelObj and centerIn(obj,labelObj) then overlap[#overlap+1]=obj end
+            end
+        end
+        if #wired==1 then return wired[1] end
+        if #wired>1 then
+            local named={}
+            for _,obj in ipairs(wired) do if preferredNames and preferredNames[normalized(obj.Name)] then named[#named+1]=obj end end
+            if #named==1 then return named[1] end
+            return nil
+        end
+        if #choices==1 then return choices[1] end
+        if #preferred==1 then return preferred[1] end
+        if #overlap==1 then return overlap[1] end
+        return nil
+    end
+    local function requestButton(explicitOnly)
+        local admin=adminPlayer()
+        if not admin then return nil,"Admin non identifié dans le serveur" end
+        local leaderboard=path(pg,"MainGUI","Game","Leaderboard","Container")
+        -- Actual MM2 hierarchy: Container.<Username>.PlayerLabel + ActionButton.
+        -- Never substitute a different row or open a trade with a display-name collision.
+        if not explicitOnly and leaderboard then
+            local row=path(leaderboard,admin.Name)
+            if row then
+                local labelObj=path(row,"PlayerLabel")
+                local actionButton=path(row,"ActionButton")
+                if not labelObj or not visible(labelObj) or not textMatch(textOf(labelObj),admin.Name) then
+                    return nil,"Ligne exacte Admin non vérifiée"
+                end
+                if actionButton and actionButton:IsA("GuiButton") and visible(actionButton) then
+                    return actionButton,nil,"exactRow"
+                end
+                return nil,"Ligne exacte trouvée • ActionButton indisponible"
+            end
+        end
+        local instruction=path(leaderboard,"TradeInfo","Title")
+        local directList=leaderboard and instruction and visible(instruction)
+        if directList then
+            local text=textOf(instruction):lower()
+            directList=text:find("click on a player to trade",1,true)~=nil or text:find("cliquez sur un joueur",1,true)~=nil
+        end
+        local found,rows={},{}
+        local search=(directList and not explicitOnly) and leaderboard or pg
+        for _,obj in ipairs(search:GetDescendants()) do
+            if visible(obj) and labelMatchesPlayer(obj,admin) then
+                if directList and obj:IsA("GuiButton") and not explicitOnly and wiredButton(obj) then rows[obj]=true end
+                local parent=obj.Parent
+                for _=1,5 do
+                    if not parent or parent==search or not parent:IsA("GuiObject") then break end
+                    if not ownsOnlyRow(parent,admin) then break end
+                    local btn=buttonIn(parent,REQUEST)
+                    if btn then found[btn]=true; break end
+                    if directList and not explicitOnly then
+                        local rowButton=uniqueClickIn(parent,obj,{actionbutton=true,button=true,playerbutton=true,clickbutton=true},true)
+                        if rowButton then
+                            rows[rowButton]=true
+                            if wiredButton(rowButton) then break end
+                        end
+                    end
+                    parent=parent.Parent
+                end
+            end
+        end
+        local list={}
+        for b in pairs(found) do list[#list+1]=b end
+        if #list==1 then return list[1],nil,"explicit" end
+        if #list>1 then return nil,"Plusieurs demandes possibles" end
+        if directList and not explicitOnly then
+            for b in pairs(rows) do list[#list+1]=b end
+            local wired={}
+            for _,button in ipairs(list) do if wiredButton(button) then wired[#wired+1]=button end end
+            if #wired==1 then return wired[1],nil,"row" end
+            if #list==1 then return list[1],nil,"row" end
+            return nil,#list==0 and "Leaderboard trouvé • ligne/bouton Admin introuvable" or "Ligne Admin ambiguë"
+        end
+        return nil,"Ouvre la liste de trades du jeu puis réessaie"
+    end
+    local function findTradeOpener()
+        local explicit={opentrade=true,opentrademenu=true,trademenu=true,tradetoggle=true,tradelistbutton=true,opentradelist=true}
+        local generic={trade=true,tradebutton=true}
+        local found,others={},{}
+        for _,obj in ipairs(pg:GetDescendants()) do
+            if obj:IsA("GuiButton") and visible(obj) then
+                local n=normalized(obj.Name)
+                if explicit[n] then found[#found+1]=obj
+                elseif generic[n] then
+                    -- A generic Trade button is only a possible menu opener
+                    -- if it is not in a row referring to a real other player.
+                    local row=obj.Parent
+                    local playerRow=false
+                    for _=1,2 do
+                        if not row or not row:IsA("GuiObject") then break end
+                        for _,pl in ipairs(Players:GetPlayers()) do
+                            if pl~=lp and (partnerIn(row,pl.Name) or (type(pl.DisplayName)=="string" and partnerIn(row,pl.DisplayName))) then playerRow=true;break end
+                        end
+                        if playerRow then break end
+                        row=row.Parent
+                    end
+                    local ancestor=obj.Parent
+                    while ancestor and ancestor~=pg do
+                        local n2=normalized(ancestor.Name)
+                        if ancestor:IsA("ScrollingFrame") or n2:find("playerlist",1,true) or n2:find("playerrow",1,true) or n2:find("tradelist",1,true) or n2:find("traderequest",1,true) then
+                            playerRow=true;break
+                        end
+                        ancestor=ancestor.Parent
+                    end
+                    if not playerRow then others[#others+1]=obj end
+                end
+            end
+        end
+        if #found==1 then return found[1] end
+        if #found==0 and #others==1 then return others[1] end
+        return nil
+    end
+    local ITEMLABEL={itemname=true,weaponname=true,namelabel=true,itemlabel=true,itemtitle=true,title=true,name=true}
+    local clickNames={actionbutton=true,itembutton=true,button=true,selectbutton=true,tradebutton=true}
+    local function quantityText(text)
+        local n=text:match("^[xX×]%s*(%d+)$") or text:match("^(%d+)%s*[xX×]$")
+        return n and tonumber(n) or nil
+    end
+    local function validItemText(text)
+        local n=normalized(text)
+        if text=="" or #text>80 or text:match("^%d+$") or quantityText(text) then return false end
+        if ACCEPT[n] or CANCEL[n] then return false end
+        return n~="youroffer" and n~="theiroffer" and n~="votreoffre" and n~="leuroffre" and n~="weapons" and n~="armes" and n~="pets" and n~="animauxdecompagnie" and n~="search" and n~="rechercher" and n~="empty" and n~="vide"
+    end
+    local function itemName(buttonObj)
+        local text=textOf(buttonObj)
+        if validItemText(text) then return text end
+        local labels={}
+        for _,obj in ipairs(buttonObj:GetDescendants()) do
+            if visible(obj) and obj:IsA("TextLabel") and ITEMLABEL[normalized(obj.Name)] then
+                local txt=textOf(obj)
+                if validItemText(txt) then labels[txt]=true end
+            end
+        end
+        local only=nil
+        for txt in pairs(labels) do if only then return nil end; only=txt end
+        return only
+    end
+    local function itemNames(card)
+        local exactLabel=path(card,"ItemName","Label")
+        if exactLabel and visible(exactLabel) and validItemText(textOf(exactLabel)) then
+            return textOf(exactLabel),exactLabel
+        end
+        local names,preferred={},{}
+        for _,obj in ipairs(card:GetDescendants()) do
+            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and visible(obj) then
+                local text=textOf(obj)
+                local k=normalized(obj.Name)
+                if k~="tradeamount" and k~="amount" and k~="quantity" and k~="rarity" and validItemText(text) then
+                    names[text]=obj
+                    if ITEMLABEL[k] then preferred[text]=obj end
+                end
+            end
+        end
+        local chosen=next(preferred)~=nil and preferred or names
+        local only,labelObj=nil,nil
+        for name,obj in pairs(chosen) do
+            if only then return nil,nil end
+            only,labelObj=name,obj
+        end
+        return only,labelObj
+    end
+    local function itemButtons(scope)
+        local result={}
+        if not scope then return result end
+        local seen={}
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if obj:IsA("GuiObject") and visible(obj) and normalized(obj.Name)=="newitem" then
+                local name,labelObj=itemNames(obj)
+                local buttonObj=name and uniqueClickIn(obj,labelObj,clickNames)
+                if buttonObj and not seen[buttonObj] then
+                    seen[buttonObj]=true
+                    local alt=nil
+                    if labelObj then pcall(function() alt=labelObj.ContentText end) end
+                    result[#result+1]={name=name,button=buttonObj,alt=alt,card=obj}
+                end
+            end
+        end
+        if #result>0 then return result end
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if obj:IsA("GuiButton") and visible(obj) and not seen[obj] then
+                local name=itemName(obj)
+                if name then
+                    result[#result+1]={name=name,button=obj}
+                end
+            end
+        end
+        return result
+    end
+    local function matchesItem(row,name)
+        return row.name:lower()==name:lower() or (type(row.alt)=="string" and row.alt:lower()==name:lower())
+    end
+    local function itemCard(obj)
+        return obj:IsA("GuiObject") and visible(obj) and normalized(obj.Name):match("^newitem%d*$")~=nil
+    end
+    -- Exact current MM2 offer layout (live diagnostic from the user).
+    -- The number in NewItem1 is a slot index, not an item quantity.
+    local function exactOffered(scope)
+        local list,seen={},{}
+        local container=path(scope,"Container")
+        if not container then return nil end
+        local foundSlots=false
+        local issue=nil
+        for _,slot in ipairs(container:GetChildren()) do
+            if normalized(slot.Name):match("^newitem%d*$") then
+                foundSlots=true
+                local labelObj=path(slot,"ItemName","Label")
+                local actionButton=path(slot,"Container","ActionButton")
+                local labelVisible=labelObj and visible(labelObj)
+                local name=labelVisible and textOf(labelObj) or ""
+                local clickable=actionButton and visible(actionButton)
+                if validItemText(name) then
+                    if seen[name:lower()] then
+                        issue=issue or ("Objet en double : "..name)
+                    else
+                        seen[name:lower()]=true;list[#list+1]=name
+                    end
+                    for _,obj in ipairs(slot:GetDescendants()) do
+                        local key=normalized(obj.Name)
+                        if visible(obj) and (key=="amount" or key=="tradeamount" or key=="quantity") then
+                            local amount=textOf(obj)
+                            if amount~="" then
+                                local qty=tonumber(amount) or quantityText(amount)
+                                if not qty or qty~=1 then issue=issue or ("Quantité non vérifiée : "..name.." ("..amount..")") end
+                            end
+                        end
+                    end
+                elseif clickable or name~="" then
+                    -- A visible removal action without an item name is ambiguous.
+                    issue=issue or ("Emplacement occupé non lisible : "..slot.Name)
+                end
+                -- Empty slot scaffolding has no visible name and no removal action.
+                -- Do not require a label instance to exist on an empty placeholder.
+            elseif path(slot,"ItemName","Label") and visible(path(slot,"ItemName","Label")) and validItemText(textOf(path(slot,"ItemName","Label"))) then
+                issue=issue or ("Emplacement inconnu : "..slot.Name)
+            end
+        end
+        if not foundSlots then return nil end
+        table.sort(list)
+        return list,issue==nil,issue
+    end
+    local function offered(scope)
+        local list,seen={},{}
+        if not scope then return list,false,"Zone d'offre absente" end
+        local parts=actualTradeParts()
+        if parts and parts.yours==scope then
+            local exact,ok,why=exactOffered(scope)
+            if exact~=nil then return exact,ok,why end
+        end
+        -- MM2 cards have a NewItem/Container/TradeAmount label. Verify each
+        -- card and refuse stacks or unnamed occupied cards, not just the count.
+        local cards={}
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if itemCard(obj) then cards[#cards+1]=obj end
+            if visible(obj) then
+                local text=textOf(obj)
+                local qty=quantityText(text)
+                local key=normalized(obj.Name)
+                if key=="tradeamount" or key=="amount" or key=="quantity" then qty=qty or tonumber(text) end
+                if qty and (qty>1 or qty<0 or qty%1~=0) then return list,false end
+            end
+        end
+        if #cards>0 then
+            for _,card in ipairs(cards) do
+                local name=itemNames(card)
+                if not name then
+                    local labelObj=path(card,"ItemName","Label")
+                    local actionButton=path(card,"Container","ActionButton")
+                    -- Only a demonstrably empty numbered placeholder may be ignored.
+                    local blank=labelObj and trim(textOf(labelObj))==""
+                    if not (card.Name:lower():match("^newitem%d+$") and blank and (not actionButton or not visible(actionButton))) then
+                        return list,false
+                    end
+                else
+                    if seen[name:lower()] then return list,false end
+                    seen[name:lower()]=true;list[#list+1]=name
+                end
+            end
+            table.sort(list)
+            return list,true
+        end
+        local anchors={}
+        for _,obj in ipairs(scope:GetDescendants()) do
+            if visible(obj) then
+                local t=textOf(obj)
+                local k=normalized(obj.Name)
+                local name=nil
+                local anchor=obj
+                if obj:IsA("GuiButton") then name=itemName(obj)
+                elseif obj:IsA("TextLabel") and ITEMLABEL[k] and validItemText(t) then
+                    name=t
+                    local parent=obj.Parent
+                    while parent and parent~=scope do
+                        if parent:IsA("GuiButton") then anchor=parent; break end
+                        parent=parent.Parent
+                    end
+                end
+                if name and #name>0 and #name<=80 then
+                    local low=name:lower()
+                    if anchors[anchor] and anchors[anchor]~=low then return list,false end
+                    if seen[low] and seen[low]~=anchor then return list,false end
+                    if not seen[low] then
+                        seen[low]=anchor; anchors[anchor]=low; list[#list+1]=name
+                    end
+                end
+            end
+        end
+        table.sort(list)
+        return list,true
+    end
+    local function offerMatches(scope)
+        local names,ok=offered(scope)
+        if not ok or #expected==0 or #names~=#expected then return false end
+        local matched={}
+        for _,name in ipairs(names) do matched[name:lower()]=true end
+        for _,name in ipairs(expected) do if not matched[name:lower()] then return false end end
+        return true
+    end
+    local function sureText(obj)
+        if not obj or not visible(obj) then return false end
+        local raw=textOf(obj):lower()
+        local translated=""
+        pcall(function() translated=tostring(obj.ContentText or ""):lower() end)
+        for _,text in ipairs({raw,translated}) do
+            if text:find("are you sure",1,true) or text:find("you sure",1,true)
+                or text:find("tu es sûr",1,true) or text:find("tu es sur",1,true)
+                or text:find("es-tu sûr",1,true) or text:find("êtes-vous sûr",1,true) then return true end
+        end
+        return false
+    end
+    local function confirmationAction(win)
+        local parts=partsFor(win)
+        local frame=parts and parts.acceptFrame
+        if not frame then return nil,false end
+        -- MM2 has a separate Confirm.ActionButton. The base Accept.ActionButton
+        -- and the adjacent Cancel.ActionButton must never be used for this stage.
+        local confirm=path(frame,"Confirm")
+        if confirm and visible(confirm) then
+            local labelObj=path(confirm,"TextLabel")
+            local btn=path(confirm,"ActionButton")
+            if sureText(labelObj) then
+                if btn and btn:IsA("GuiButton") and visible(btn) then return btn,true end
+                return nil,true,"Bouton Confirm.ActionButton indisponible"
+            end
+            return nil,true,"Confirmation visible mais texte non reconnu"
+        end
+        -- Compatibility with older builds using their main button's own title.
+        if sureText(path(frame,"Title")) or sureText(parts.accept) then
+            local btn,why=actionFor(win,"accept")
+            return btn,true,why
+        end
+        return nil,false
+    end
+    local function acceptedOffer(win)
+        local parts=partsFor(win)
+        local labelObj=parts and path(parts.yours,"Accepted","TextLabel")
+        if not labelObj or not visible(labelObj) then return false end
+        local t=normalized(textOf(labelObj))
+        return t=="youhaveaccepted" or t=="vousavezaccept" or t=="tuasaccept"
+    end
+    local function offerError(win)
+        local names,ok,why=offered(offerFor(win))
+        return "Offre non vérifiée • prévu : "..table.concat(expected,", ").." / vu : "..table.concat(names,", ")..(why and (" • "..why) or "")
+    end
+    local function probeGui()
+        local paths,roots={"=== MM2 V6.1 • Diagnostic ===","État : "..tostring(statusBot),"Dernière réponse : "..tostring(resultText),"Autorisation manuelle : "..tostring(armed)},{}
+        local exactParts=actualTradeParts()
+        local admin=adminPlayer()
+        local diagnosticArea=path(pg,"MainGUI","Game","Leaderboard","Container")
+        local row=admin and path(diagnosticArea,admin.Name)
+        local requestAction=path(row,"ActionButton")
+        if requestAction then
+            paths[#paths+1]="Demande exacte : "..requestAction:GetFullName().." • visible="..tostring(visible(requestAction))
+            for _,a in ipairs(clickSignals(requestAction)) do
+                paths[#paths+1]="Signal "..a.name.." : "..(a.connections and tostring(#a.connections) or "non inspectable")
+            end
+        end
+        if exactParts and visible(exactParts.trade) then
+            local names,recognized,why=offered(exactParts.yours)
+            paths[#paths+1]="Offre lue : "..table.concat(names,", ").." • reconnue="..tostring(recognized)..(why and (" • "..why) or "")
+            local container=path(exactParts.yours,"Container")
+            if container then
+                for _,slot in ipairs(container:GetChildren()) do
+                    if normalized(slot.Name):match("^newitem%d*$") then
+                        local labelObj=path(slot,"ItemName","Label")
+                        local actionButton=path(slot,"Container","ActionButton")
+                        paths[#paths+1]="Slot "..slot.Name.." • nom="..(labelObj and textOf(labelObj) or "(absent)").." • nom visible="..tostring(labelObj and visible(labelObj) or false).." • bouton visible="..tostring(actionButton and visible(actionButton) or false)
+                    end
+                end
+            end
+            local finalButton,prompt=confirmationAction(exactParts.win)
+            paths[#paths+1]="Confirmation : "..tostring(prompt).." • bouton="..(finalButton and finalButton:GetFullName() or "(absent)")
+            paths[#paths+1]="Offre demandée : "..table.concat(expected,", ")
+            paths[#paths+1]="Accept.Title : "..(path(exactParts.acceptFrame,"Title") and textOf(path(exactParts.acceptFrame,"Title")) or "?")
+        end
+        -- Report large visible overlays instead of blindly changing other game UI.
+        local view=workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
+        local large=0
+        if view and view.X>0 and view.Y>0 then
+            for _,obj in ipairs(pg:GetDescendants()) do
+                if visible(obj) and obj:IsA("GuiObject") and obj.AbsoluteSize.X>=view.X*.65 and obj.AbsoluteSize.Y>=view.Y*.65 then
+                    local opacity=obj.BackgroundTransparency
+                    local imageOpacity=nil
+                    if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then imageOpacity=obj.ImageTransparency end
+                    if (type(opacity)=="number" and opacity<.98) or (type(imageOpacity)=="number" and imageOpacity<.98) then
+                        paths[#paths+1]="Fond possible : "..obj:GetFullName().." • fond="..tostring(opacity).." • image="..tostring(imageOpacity)
+                        large=large+1;if large>=12 then break end
+                    end
+                end
+            end
+        end
+        if large==0 then paths[#paths+1]="Fond possible : aucun grand cadre opaque détecté" end
+        local targets={path(pg,"MainGUI","Game","Leaderboard","Container"),path(pg,"TradeGUI"),exactParts and exactParts.yours,exactParts and exactParts.acceptFrame}
+        for _,area in pairs(targets) do
+            for _,obj in ipairs(area:GetDescendants()) do
+                if visible(obj) and (obj:IsA("GuiButton") or obj:IsA("TextLabel") or obj.Parent==area) then
+                    local value=textOf(obj)
+                    local handlers={}
+                    if obj:IsA("GuiButton") then
+                        for _,sig in ipairs(clickSignals(obj)) do
+                            if sig.connections and #sig.connections>0 then handlers[#handlers+1]=sig.name end
+                        end
+                    end
+                    paths[#paths+1]=obj:GetFullName().." ["..tostring(obj.ClassName or obj.Name).."]"..(value~="" and (" = "..value:sub(1,80)) or "")..(#handlers>0 and (" • "..table.concat(handlers,",")) or "")
+                    if #paths>=180 then break end
+                end
+            end
+            if #paths>=180 then break end
+        end
+        for _,obj in ipairs(pg:GetDescendants()) do
+            if visible(obj) and obj:IsA("GuiObject") then
+                local k=normalized(obj.Name)
+                if k:find("trade",1,true) or k:find("offer",1,true) or k:find("inventory",1,true) or ACCEPT[k] or buttonMatches(obj,ACCEPT) or buttonMatches(obj,CANCEL) then
+                    local text=textOf(obj)
+                    paths[#paths+1]=obj:GetFullName().." ["..tostring(obj.ClassName or obj.Name).."]"..(text~="" and (" = "..text:sub(1,80)) or "")
+                    if namedTradeWindow(obj) and not obj:IsA("GuiButton") then roots[#roots+1]=obj end
+                    if #paths>=60 then break end
+                end
+            end
+        end
+        for _,win in ipairs(roots) do
+            if #paths>=100 then break end
+            for _,obj in ipairs(win:GetDescendants()) do
+                if visible(obj) and (obj:IsA("GuiButton") or obj:IsA("TextLabel")) then
+                    local txt=textOf(obj)
+                    if obj:IsA("GuiButton") or txt~="" then
+                        paths[#paths+1]=obj:GetFullName().." ["..tostring(obj.ClassName or obj.Name).."]"..(txt~="" and (" = "..txt:sub(1,80)) or "")
+                    end
+                end
+                if #paths>=100 then break end
+            end
+        end
+        for _,area in pairs({path(pg,"MainGUI","Game","Leaderboard","Container"),path(pg,"TradeGUI","Container","Items","Main","Weapons","Items","Container","Current","Container")}) do
+            if area then
+                for _,obj in ipairs(area:GetDescendants()) do
+                    if visible(obj) and (obj:IsA("GuiButton") or obj:IsA("TextLabel")) then
+                        local txt=textOf(obj)
+                        paths[#paths+1]=obj:GetFullName().." ["..tostring(obj.ClassName or obj.Name).."]"..(txt~="" and (" = "..txt:sub(1,80)) or "")
+                    end
+                    if #paths>=150 then break end
+                end
+            end
+        end
+        if #paths==0 then
+            paths[#paths+1]="Aucune interface trade reconnue. Interfaces visibles :"
+            for _,obj in ipairs(pg:GetDescendants()) do
+                if visible(obj) and (obj:IsA("Frame") or obj:IsA("CanvasGroup") or obj:IsA("GuiButton")) then
+                    paths[#paths+1]=obj:GetFullName().." ["..tostring(obj.ClassName or obj.Name).."]"
+                    if #paths>=60 then break end
+                end
+            end
+        end
+        fullDiagnostic=table.concat(paths,"\n")
+        diagnostic=fullDiagnostic:sub(1,350)
+        print("[MM2 Fleet] Diagnostic GUI : "..fullDiagnostic)
+        local ok=false
+        if type(setclipboard)=="function" then ok=pcall(setclipboard,fullDiagnostic) end
+        return ok and "Diagnostic copié + F9" or "Diagnostic actualisé dans F9"
+    end
+    local function adoptManualTrade(force)
+        if not armed or tradeSession~="" or busyCommand then return false end
+        local now=os.clock()
+        if not force and now-lastManualScan<.9 then return false end
+        lastManualScan=now
+        local chosen,win=nil,nil
+        for _,pl in ipairs(Players:GetPlayers()) do
+            if pl~=lp and allowedAdmins[pl.Name:lower()] then
+                local candidate=tradeWindowFor(pl)
+                if candidate then
+                    if chosen then return false end
+                    chosen=pl;win=candidate
+                end
+            end
+        end
+        if not chosen or not win then return false end
+        adminName=chosen.Name;adminUid=chosen.UserId
+        tradeSession="manual-"..tostring(now).."-"..tostring(adminUid)
+        requestedAt=now; openSeen=true; missingSince=nil; expected={};currentRoot=win
+        applyMask(win)
+        botState("Trade manuel détecté • "..adminName)
+        return true
+    end
+    local function refreshTrade()
+        if tradeSession=="" then restoreHud(); return end
+        if not armed or not adminPlayer() then clearTrade("Trade libéré : Admin absent"); return end
+        local win=rootTrade()
+        if win then
+            currentRoot=win; openSeen=true; missingSince=nil; applyMask(win)
+            local inv=inventoryFor(win); local own=offerFor(win)
+            local buttons=itemButtons(inv)
+            inventory={}
+            local seen={}
+            for _,row in ipairs(buttons) do
+                if not seen[row.name] then seen[row.name]=true; inventory[#inventory+1]=row.name end
+                if #inventory>=150 then break end
+            end
+            table.sort(inventory)
+            offer=offered(own)
+            botState("Trade "..adminName.." • "..#inventory.." objets, "..#offer.." proposés")
+        else
+            restoreHud()
+            if openSeen then
+                -- If a confirmation popup temporarily hides the main frame,
+                -- leave the session briefly available but never click blindly.
+                missingSince=missingSince or os.clock()
+                if os.clock()-missingSince>8 then clearTrade("Trade terminé ou introuvable")
+                else currentRoot=nil; botState("Fenêtre de trade fermée / en confirmation") end
+            elseif os.clock()-requestedAt>45 then clearTrade("Demande expirée ou interface non reconnue")
+            else botState("Clic demandé • attente non vérifiée : "..tostring(adminName)..(requestDetail~="" and (" • "..requestDetail) or "")) end
+        end
+    end
+    local function process(cmd)
+        if type(cmd)~="table" or type(cmd.id)~="string" or cmd.id==lastCommand then return end
+        lastCommand=cmd.id
+        local success,message=pcall(function()
+            if not armed or cmd.gen~=generation or cmd.job~=game.JobId or not adminPlayer() or cmd.adminUid~=adminUid or cmd.admin:lower()~=adminName:lower() then return "Commande rejetée : identité / session" end
+            if cmd.op=="ping" then return "PING reçu de "..adminName end
+            if cmd.op=="probe" then return probeGui() end
+            if cmd.op=="kill" then
+                clearTrade("Reset demandé")
+                local h=humanoid(lp)
+                if h and h.Health>0 then h.Health=0; return "Reset demandé" end
+                return "Personnage indisponible"
+            end
+            if cmd.op=="tp" then
+                local admin=adminPlayer()
+                if not valid(lp) or not valid(admin) then return "Personnage indisponible" end
+                clearTrade("TP demandé")
+                stopMovement(); stopSpectate()
+                local mine,target=root(lp),root(admin)
+                local th=humanoid(admin)
+                local offset=th and (th.Sit or th.SeatPart~=nil) and 2.5 or 1.5
+                mine.CFrame=mine.CFrame+(target.Position+Vector3.new(0,offset,0)-mine.Position)
+                mine.AssemblyLinearVelocity=Vector3.zero; mine.AssemblyAngularVelocity=Vector3.zero
+                return "TP vers "..admin.Name
+            end
+            if cmd.op=="request" then
+                if tradeSession~="" then
+                    if openSeen or rootTrade() or os.clock()-requestedAt<5 then return "Trade déjà en cours / demande récente" end
+                    clearTrade("Nouvelle tentative")
+                end
+                local btn,why,mode=requestButton()
+                if not btn then
+                    local opener=findTradeOpener()
+                    if opener then
+                        local opened=click(opener)
+                        if opened then
+                            task.wait(.30)
+                            if not armed or not connected or not adminPlayer() then return "Autorisation retirée" end
+                            btn,why,mode=requestButton()
+                        end
+                    end
+                end
+                if not btn then probeGui(); return why end
+                local previousButtons={}
+                if mode=="row" or mode=="exactRow" then
+                    for _,obj in ipairs(pg:GetDescendants()) do
+                        if obj:IsA("GuiButton") and visible(obj) then previousButtons[obj]=true end
+                    end
+                end
+                local ok,msg=click(btn)
+                if ok then
+                    tradeSession=cmd.id; requestedAt=os.clock(); expected={}; openSeen=false; missingSince=nil; botState("Demande à "..adminName)
+                    -- MM2 leaderboard row is the direct trade entry. If a
+                    -- verified separate request button appears after the row
+                    -- opens a menu, click only that distinct control once.
+                    if mode=="row" or mode=="exactRow" then
+                        task.wait(.65)
+                        if armed and connected and adminPlayer() and tradeSession==cmd.id then
+                            local second=requestButton(true)
+                            if second and second~=btn and not previousButtons[second] and not rootTrade() then local _,detail=click(second); msg=detail end
+                        end
+                    end
+                end
+                if ok then
+                    requestDetail=msg
+                    if mode=="exactRow" then return "Bouton exact Admin • "..msg.." (envoi non vérifié)" end
+                    return msg.." (envoi non vérifié)"
+                end
+                probeGui()
+                return msg
+            end
+            if cmd.session~=tradeSession or tradeSession=="" then return "Session de trade invalide" end
+            local win=rootTrade()
+            if cmd.op=="cancel" then
+                if win then
+                    local btn=actionFor(win,"decline")
+                    if btn then click(btn) end
+                end
+                clearTrade("Session libérée"); return "Annulation demandée / HUD restauré"
+            end
+            if not win then probeGui(); return "Fenêtre ou partenaire non reconnu" end
+            if cmd.op=="add" then
+                local inv=inventoryFor(win)
+                local name=trim(cmd.item)
+                if not inv or name=="" or #name>80 then return "Inventaire non identifié" end
+                for _,item in ipairs(expected) do if item:lower()==name:lower() then return "Objet déjà demandé (une unité seulement)" end end
+                local choices={}
+                for _,row in ipairs(itemButtons(inv)) do if matchesItem(row,name) then choices[#choices+1]=row end end
+                if #choices~=1 then return #choices==0 and "Objet exact non trouvé" or "Objet ambigu : sélection refusée" end
+                local canonical=choices[1].name
+                for _,item in ipairs(expected) do if item:lower()==canonical:lower() then return "Objet déjà demandé (une unité seulement)" end end
+                local ok,msg=click(choices[1].button)
+                if ok then expected[#expected+1]=canonical; requestedAt=os.clock() end
+                return msg
+            end
+            if cmd.op=="confirm" then
+                if not offerMatches(offerFor(win)) then probeGui(); return offerError(win) end
+                local finalButton,alreadyPrompt,promptError=confirmationAction(win)
+                if alreadyPrompt then
+                    if not finalButton then return promptError end
+                    local done,detail=click(finalButton)
+                    return done and "Confirmation finale demandée" or detail
+                end
+                if acceptedOffer(win) then return "Offre déjà acceptée côté bot" end
+                local btn,why=actionFor(win,"accept")
+                if not btn then return why end
+                local ok,msg=click(btn)
+                if not ok then return msg end
+                requestedAt=os.clock()
+                -- Wait for the distinct MM2 confirmation and revalidate the
+                -- verified partner and every requested item before clicking it.
+                task.wait(1.15)
+                for attempt=1,3 do
+                    if not alive or not armed or not connected or tradeSession~=cmd.session or adminUid~=cmd.adminUid then return "Confirmation interrompue" end
+                    local again=rootTrade()
+                    if not again or again~=win then return "Fenêtre fermée après le premier clic (résultat non vérifié)" end
+                    if not offerMatches(offerFor(again)) then return offerError(again) end
+                    local second,prompt,reason=confirmationAction(again)
+                    if prompt and second then
+                        local done,detail=click(second)
+                        return done and "Accept puis Confirm demandés • résultat serveur non vérifié" or detail
+                    elseif prompt and attempt==3 then
+                        return reason or "Bouton de confirmation non reconnu"
+                    end
+                    if attempt<3 then task.wait(.30) end
+                end
+                if acceptedOffer(win) then return "Offre acceptée côté bot • aucune autre confirmation visible" end
+                probeGui()
+                return "Premier clic demandé • étape « Tu es sûr ? » non détectée"
+            end
+            return "Commande inconnue"
+        end)
+        resultText=success and tostring(message) or "Erreur contrôlée : "..tostring(message):sub(1,100)
+        ack=cmd.id
+    end
+    local function restoreChat()
+        for obj,value in pairs(chatSettings) do pcall(function() obj.Enabled=value end) end
+        chatSettings={}
+        if legacyChat then
+            local saved=legacyChat; legacyChat=nil
+            pcall(function() saved.service:SetCoreGuiEnabled(Enum.CoreGuiType.Chat,saved.enabled) end)
+        end
+    end
+    local function maskChat()
+        if not armed or not hideChat or #adminsOnline()==0 then restoreChat(); return end
+        local hasWindow=false
+        for _,name in ipairs({"ChatWindowConfiguration","ChatInputBarConfiguration","BubbleChatConfiguration"}) do
+            local obj=chatService and chatService:FindFirstChild(name)
+            if obj then
+                pcall(function()
+                    if chatSettings[obj]==nil then chatSettings[obj]=obj.Enabled end
+                    obj.Enabled=false
+                    if name=="ChatWindowConfiguration" then hasWindow=true end
+                end)
+            end
+        end
+        if not hasWindow and not legacyChat then
+            pcall(function()
+                local starter=game:GetService("StarterGui")
+                local enabled=starter:GetCoreGuiEnabled(Enum.CoreGuiType.Chat)
+                starter:SetCoreGuiEnabled(Enum.CoreGuiType.Chat,false)
+                legacyChat={service=starter,enabled=enabled}
+            end)
+        end
+    end
+    local readyStatus=statusCard(page,"Signal de présence : en attente")
+    local function cancelReady()
+        readyTokens={}
+        readyStatus.Text="Signal de présence : en attente"
+    end
+    local function scheduleReady(pl)
+        if not alive or not armed or authorizedPlayer(pl.UserId)~=pl or readyTokens[pl] then return end
+        local token={}
+        readyTokens[pl]=token
+        readyStatus.Text="Signal .. prévu dans 3 secondes"
+        task.delay(3,function()
+            if not alive or not armed or readyTokens[pl]~=token or authorizedPlayer(pl.UserId)~=pl then return end
+            -- Normal in-game chat submission, subject to Roblox chat permissions.
+            local general=path(chatService,"TextChannels","RBXGeneral")
+            if not general then
+                readyStatus.Text="Signal .. indisponible : chat général absent"
+                return
+            end
+            local ok,response=pcall(function() return general:SendAsync("..") end)
+            if not alive or readyTokens[pl]~=token then return end
+            if ok and response and response.Status==Enum.TextChatMessageStatus.Success then
+                readyStatus.Text="Signal .. envoyé • "..pl.Name
+            elseif ok then
+                readyStatus.Text="Signal .. demandé • livraison non vérifiée"
+            else
+                readyStatus.Text="Signal .. non envoyé : chat indisponible"
+            end
+        end)
+    end
+    local function setArmed(on)
+        if armed==on then return end
+        armed=on; connected=on; adminUid=nil; adminName=nil
+        if not on then
+            cancelReady()
+            clearTrade("Commandes non autorisées")
+            restoreChat()
+        else
+            local names=adminsOnline()
+            maskChat()
+            botState(#names>0 and ("Prêt • "..table.concat(names,", ")) or "ON • en attente des Admins")
+            for _,pl in ipairs(Players:GetPlayers()) do
+                if pl~=lp and not departedAdmins[pl] and allowedAdmins[pl.Name:lower()] then scheduleReady(pl) end
+            end
+        end
+    end
+    armSet=toggle(page,"Autoriser les commandes Admin","ON / OFF • autorisation manuelle",setArmed)
+    armSet(true,false)
+    statusCard(page,"/all trade • /all kill • /all tp")
+    local function adminJoin(pl)
+        if not alive or pl==lp or not allowedAdmins[pl.Name:lower()] then return end
+        departedAdmins[pl]=nil
+        if not armed then return end
+        maskChat()
+        scheduleReady(pl)
+        if tradeSession=="" then botState("Prêt • "..table.concat(adminsOnline(),", ")) end
+    end
+    local function adminLeave(pl)
+        if pl==lp or not allowedAdmins[pl.Name:lower()] then return end
+        departedAdmins[pl]=true
+        readyTokens[pl]=nil
+        if adminUid==pl.UserId then
+            clearTrade("Admin parti : session libérée")
+            adminName=nil;adminUid=nil
+        end
+        local names=adminsOnline()
+        if #names==0 then
+            cancelReady(); restoreChat()
+            -- Keep the local switch as the user left it. With zero admins,
+            -- chat is restored and there is no authorized sender.
+            botState(armed and "ON • aucun Admin • chat restauré" or "OFF • chat restauré")
+        elseif armed and tradeSession=="" then
+            botState("Prêt • "..table.concat(names,", "))
+        end
+    end
+    local hideSet=toggle(page,"Masquer HUD du trade","Uniquement le trade identifié avec l'Admin",function(on)
+        hideHud=on; if not on then restoreHud() end
+    end)
+    hideSet(true,true)
+    local chatSet=toggle(page,"Masquer le chat sur ce bot","Masque aussi les bulles localement",function(on)
+        hideChat=on; if on then maskChat() else restoreChat() end
+    end)
+    chatSet(false,true)
+    local diagnosticButton,diagnosticFeedback
+    diagnosticButton=action(page,"Diagnostic du trade","Chemins et boutons • F9 / copie si possible",function()
+        local ok,info=pcall(probeGui)
+        resultText=ok and info or ("Erreur diagnostic : "..tostring(info):sub(1,100))
+        if diagnosticFeedback then diagnosticFeedback.Text=resultText end
+        if diagnosticButton then diagnosticButton.Text=ok and (info:find("copié",1,true) and "COPIÉ" or "F9") or "ERREUR" end
+        status(resultText)
+    end,"SCAN")
+    diagnosticFeedback=statusCard(page,"Clique SCAN pendant le trade sur le bot")
+    action(page,"Libérer le trade","Restaure le HUD sans envoyer de confirmation",function() clearTrade("Session libérée localement") end,"LIBÉRER")
+    function resetLocal()
+        cancelReady()
+        armed=false; connected=false; if armSet then armSet(false,true) end
+        restoreChat(); clearTrade("Commandes non autorisées"); adminName=nil; adminUid=nil; ack=""; lastCommand=""
+    end
+    local function parseCommand(raw,private)
+        local text=trim(raw)
+        if text=="" or #text>140 or text:find("#",1,true) or text:find("\n",1,true) then return nil end
+        local prefix,target,body=text:match("^([!/])([%w_]+)%s+(.+)$")
+        local targeted=false
+        if prefix then
+            if target:lower()=="all" then
+                local broadcast=trim(body):lower()
+                if broadcast=="trade" then return "request" end
+                if broadcast=="kill" or broadcast=="tp" then return broadcast end
+                -- Item selection, cancel and final approval are never broadcast.
+                return nil
+            end
+            local requested=findPlayer(target)
+            -- A recognized player prefix other than this bot is always ignored.
+            if target:lower()==lp.Name:lower() then text=trim(body); targeted=true
+            elseif requested or target:lower()=="w" or target:lower()=="whisper" then return nil
+            elseif not private and target:lower()~="add" and target:lower()~="item" then return nil end
+        end
+        local active=tradeSession~="" and rootTrade()~=nil
+        if not private and not targeted then
+            -- Only short explicitly-prefixed commands inside this verified trade.
+            -- Never let unrelated public chatter become a new trade or movement.
+            if not active or not text:match("^[!/]") then return nil end
+        end
+        text=trim(text:gsub("^[!/]",""))
+        local cmd,arg=text:match("^(%S+)%s*(.*)$")
+        if not cmd then return nil end
+        local low=cmd:lower()
+        if low=="trade" or low=="ping" or low=="kill" or low=="tp" or low=="probe" then
+            if arg~="" or (not targeted and not private) then return nil end
+            return low=="trade" and "request" or low
+        end
+        if low=="accept" or low=="confirm" then
+            if arg~="" or not active then return nil end
+            return "confirm"
+        end
+        if low=="cancel" or low=="annuler" then
+            if arg~="" or (not targeted and not private and not active) then return nil end
+            return "cancel"
+        end
+        if low=="add" or low=="item" then
+            local item=trim(arg)
+            if active and item~="" and #item<=80 then return "add",item end
+            return nil
+        end
+        -- /Luger or a bare item name in the private channel, only in a trade.
+        if active and #text<=80 and (private or targeted or raw:match("^[/!]")) then return "add",text end
+        return nil
+    end
+    local function receive(senderId,raw,channel,msgId)
+        if not alive or not armed or type(raw)~="string" then return end
+        local admin=authorizedPlayer(senderId)
+        if not admin then return end
+        lastChatLabel.Text="Chat reçu : "..admin.Name
+        if tradeSession=="" and not busyCommand then
+            local ok=pcall(adoptManualTrade,true)
+        end
+        -- A trade is owned by the exact authorized sender who requested it.
+        -- Even the other whitelisted account cannot alter/confirm that session.
+        if tradeSession~="" and (adminUid~=admin.UserId or not adminName or adminName:lower()~=admin.Name:lower()) then
+            return
+        end
+        if msgId and msgId~="" then
+            if seenMessages[msgId] then return end
+            seenMessages[msgId]=true; messageIds[#messageIds+1]=msgId
+            if #messageIds>100 then seenMessages[table.remove(messageIds,1)]=nil end
+        end
+        local private=whisperBetween(channel,lp.UserId,senderId)
+        local op,item=parseCommand(raw,private)
+        if not op then return end
+        if busyCommand or os.clock()-lastMessageAt<.25 then status("Commande rapprochée : réessaie"); return end
+        busyCommand=true; lastMessageAt=os.clock()
+        adminName=admin.Name; adminUid=admin.UserId
+        local id=tostring(msgId or "").."-"..tostring(os.clock())
+        local sessionAtReceive=tradeSession
+        task.spawn(function()
+            if armed and alive and authorizedPlayer(senderId)==admin and adminUid==senderId and tradeSession==sessionAtReceive then
+                process({id=id,op=op,item=item or "",session=sessionAtReceive,admin=admin.Name,adminUid=admin.UserId,job=game.JobId,gen=generation})
+                status(resultText)
+            end
+            busyCommand=false
+        end)
+    end
+    local modern=false
+    if chatService then
+        local ok=pcall(function()
+            connect(chatService.MessageReceived,function(msg)
+                if not msg or not msg.TextSource then return end
+                if msg.Status and msg.Status~=Enum.TextChatMessageStatus.Success then return end
+                receive(msg.TextSource.UserId,msg.Text,msg.TextChannel,msg.MessageId)
+            end)
+        end)
+        modern=ok
+    end
+    if not modern then
+        -- Legacy user chat event, no private-channel assumptions.
+        local function bind(pl)
+            if pl~=lp and pl.Chatted then connect(pl.Chatted,function(text) receive(pl.UserId,text,nil,nil) end) end
+        end
+        for _,pl in ipairs(Players:GetPlayers()) do bind(pl) end
+        connect(Players.PlayerAdded,bind)
+    end
+    connect(Players.PlayerAdded,adminJoin)
+    connect(Players.PlayerRemoving,adminLeave)
+    local function fastMask()
+        if not alive or not armed or not hideHud then return end
+        local parts=actualTradeParts()
+        if not parts or not visible(parts.trade) or not parts.partner or not visible(parts.partner) then
+            if masked and masked.screen then restoreHud() end
+            return
+        end
+        if tradeSession=="" then
+            if not busyCommand then
+                -- Avoid the generic full PlayerGui scan every rendered frame.
+                local chosen=nil
+                for _,pl in ipairs(Players:GetPlayers()) do
+                    if pl~=lp and allowedAdmins[pl.Name:lower()] and labelMatchesPlayer(parts.partner,pl) then
+                        if chosen then return end
+                        chosen=pl
+                    end
+                end
+                if chosen then adoptManualTrade(true) end
+            end
+        else
+            local admin=adminPlayer()
+            if admin and labelMatchesPlayer(parts.partner,admin) then applyMask(parts.win)
+            elseif masked then restoreHud() end
+        end
+    end
+    local renderConnected=pcall(function() connect(RunService.RenderStepped,fastMask) end)
+    if not renderConnected then connect(RunService.Heartbeat,fastMask) end
+    task.spawn(function()
+        while alive do
+            if armed then
+                if tradeSession~="" then
+                    local ok,err=pcall(refreshTrade)
+                    if not ok then restoreHud(); status("Erreur trade : "..tostring(err):sub(1,100)) end
+                else
+                    local ok,adopted=pcall(adoptManualTrade,false)
+                    if not ok then status("Détection manuelle : erreur")
+                    elseif not adopted then
+                        local names=adminsOnline()
+                        botState(#names>0 and ("Prêt • "..table.concat(names,", ")) or "ON • aucun Admin • chat restauré")
+                    end
+                end
+            end
+            task.wait(.35)
+        end
+    end)
+    function fleetRuntime.cleanup() resetLocal() end
+end
+return fleetRuntime
+end)()
+
+local function cleanup()
+    if not alive then return end
+    alive=false
+    fleetRuntime.cleanup()
+    roleRuntime.cleanup(); gunRuntime.cleanup()
+    stopMovement(); stopSpectate(); clearEsp(); destroy(markedObject); markedObject=nil
+    noclip=false; restoreCollisions(); restoreRun(); restoreSeat(); restoreJump(); setLight(false); setGravity(false); restoreFov()
+    for _,c in ipairs(conns) do c:Disconnect() end
+    table.clear(conns)
+end
+unload=function() cleanup(); gui:Destroy() end
+gui.Destroying:Connect(cleanup)
