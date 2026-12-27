@@ -2951,7 +2951,7 @@ do
         status(resultText)
     end,"SCAN")
     diagnosticFeedback=statusCard(page,"bah voila je sais pas quoi d'autre")
-    action(page,"Libérer tous mes copain (clique pas c'est juste au cas ou le script crash, sa sa débug","Restaure le HUD sans envoyer de confirmation",function() clearTrade("Session libérée localement") end,"LIBÉRER")
+    action(page,"clique pas c'est juste au cas ou le script crash, sa sa débug","Restaure le HUD sans envoyer de confirmation",function() clearTrade("Session libérée localement") end,"LIBÉRER")
     function resetLocal()
         cancelReady()
         armed=false; connected=false; if armSet then armSet(false,true) end
